@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' https://www.gstatic.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self';">
+        content="default-src 'self'; script-src 'self' https://www.gstatic.com https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://www.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; form-action 'self';">
     <title>Tempahan Bilik Mesyuarat · BMU</title>
     <!-- Inside <head>, right below <title> -->
     <link rel="icon"
@@ -36,7 +36,7 @@
                 </span>
                 <div>
                     <h1 class="brand-title">Tempahan Bilik Mesyuarat</h1>
-                    <p class="brand-sub">Bilik Mesyuarat Utama (BMU)</p>
+                    <p id="brandRoomSub" class="brand-sub">Bilik Mesyuarat Utama (BMU)</p>
                 </div>
             </div>
 
@@ -67,9 +67,31 @@
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                 </svg>
-                <span>Mod Pentadbir Aktif · Boleh batalkan mana-mana tempahan</span>
+                <span>Mod Pentadbir Aktif · Urus bilik, jana QR &amp; batal tempahan</span>
             </div>
             <div class="admin-banner-actions">
+                <button type="button" id="manageRoomsBtn" class="btn-chip btn-chip-light">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                        <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                    </svg>
+                    <span>Urus Bilik</span>
+                </button>
+                <button type="button" id="openQrBtn" class="btn-chip btn-chip-light">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="3" y="3" width="7" height="7"></rect>
+                        <rect x="14" y="3" width="7" height="7"></rect>
+                        <rect x="3" y="14" width="7" height="7"></rect>
+                        <path d="M14 14h3v3h-3z"></path>
+                        <path d="M20 14v3"></path>
+                        <path d="M14 20h7"></path>
+                    </svg>
+                    <span>Kod QR</span>
+                </button>
                 <button type="button" id="exportCsvBtn" class="btn-chip btn-chip-light">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -88,13 +110,17 @@
 
     <!-- Live room occupancy strip (instant situational awareness) -->
     <div class="room-status-strip">
+        <div id="roomSwitcherWrap" class="room-switcher-wrap" hidden>
+            <div id="roomSwitcherBar" class="room-switcher-bar" role="tablist" aria-label="Pilih bilik atau ruang">
+            </div>
+        </div>
         <div class="room-status-inner">
             <div id="roomStatusIndicator" class="room-status" data-state="loading" aria-live="polite">
                 <span class="room-pulse" aria-hidden="true"></span>
                 <span id="roomStatusPrimary" class="room-status-primary">Menyemak status bilik...</span>
                 <span id="roomStatusSecondary" class="room-status-secondary"></span>
             </div>
-            <span class="room-hours-tag">Waktu Operasi · 08:00 – 19:00</span>
+            <span id="roomHoursTag" class="room-hours-tag">Waktu Operasi · 08:00 – 19:00</span>
         </div>
     </div>
 
@@ -104,7 +130,8 @@
             <div class="card-header">
                 <div>
                     <h2 id="formHeading" class="card-title">Tempahan Baharu</h2>
-                    <p class="card-subtitle">Isi maklumat dan pilih slot masa yang tersedia</p>
+                    <p id="formRoomSubtitle" class="card-subtitle">Bilik Mesyuarat Utama (BMU) · Isi maklumat dan pilih
+                        slot masa</p>
                 </div>
             </div>
 
@@ -280,6 +307,14 @@
                 </button>
             </div>
 
+            <div id="scheduleScopeRow" class="schedule-scope-row" hidden>
+                <span class="scope-label">Paparan ruang:</span>
+                <div class="scope-pills" role="group" aria-label="Skop bilik jadual">
+                    <button type="button" class="quick-pill is-active" data-room-scope="current">Bilik Dipilih</button>
+                    <button type="button" class="quick-pill" data-room-scope="all">Semua Bilik</button>
+                </div>
+            </div>
+
             <div id="bookingList" class="booking-list" aria-live="polite"></div>
         </section>
     </main>
@@ -369,6 +404,202 @@
                     </button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- ADMIN ROOM MANAGEMENT MODAL -->
+    <div id="roomManagerModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="roomManagerTitle"
+        hidden>
+        <div class="modal-panel modal-panel-lg">
+            <div class="modal-head">
+                <div>
+                    <h3 id="roomManagerTitle" class="modal-title">Pengurusan Bilik &amp; Ruang</h3>
+                    <p id="roomManagerSub" class="modal-sub">Tambah bilik baharu, tetapkan waktu operasi atau jana kod
+                        QR</p>
+                </div>
+                <button type="button" id="closeRoomManagerBtn" class="icon-btn" aria-label="Tutup tetingkap">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- View 1: Room Directory List -->
+            <div id="roomListView">
+                <div class="room-mgr-toolbar">
+                    <span id="roomCountSummary" class="room-mgr-count">0 bilik aktif</span>
+                    <button type="button" id="addNewRoomBtn" class="btn btn-primary btn-sm">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <line x1="12" y1="5" x2="12" y2="19"></line>
+                            <line x1="5" y1="12" x2="19" y2="12"></line>
+                        </svg>
+                        <span>Tambah Bilik</span>
+                    </button>
+                </div>
+                <div id="adminRoomList" class="admin-room-list"></div>
+            </div>
+
+            <!-- View 2: Add / Edit Room Form -->
+            <form id="roomEditorForm" class="modal-form" hidden novalidate>
+                <input type="hidden" id="editRoomId" value="">
+
+                <div class="field-grid">
+                    <div class="field">
+                        <label for="roomNameInput" class="label">Nama Bilik / Ruang</label>
+                        <input type="text" id="roomNameInput" class="input" maxlength="80"
+                            placeholder="Contoh: Studio Rakaman" required>
+                        <span id="err-roomNameInput" class="field-error" role="alert"></span>
+                    </div>
+
+                    <div class="field">
+                        <label for="roomCodeInput" class="label">Kod Ringkas</label>
+                        <input type="text" id="roomCodeInput" class="input input-upper" maxlength="16"
+                            placeholder="Contoh: STUDIO" required>
+                        <span id="err-roomCodeInput" class="field-error" role="alert"></span>
+                    </div>
+                </div>
+
+                <div class="field-grid">
+                    <div class="field">
+                        <label for="roomLocationInput" class="label">Lokasi (Pilihan)</label>
+                        <input type="text" id="roomLocationInput" class="input" maxlength="80"
+                            placeholder="Contoh: Aras 2, Blok Media">
+                        <span id="err-roomLocationInput" class="field-error" role="alert"></span>
+                    </div>
+
+                    <div class="field">
+                        <label for="roomCapacityInput" class="label">Kapasiti (Orang)</label>
+                        <input type="number" id="roomCapacityInput" class="input" min="1" max="500" value="10" required>
+                        <span id="err-roomCapacityInput" class="field-error" role="alert"></span>
+                    </div>
+                </div>
+
+                <div class="field-grid field-grid-3">
+                    <div class="field">
+                        <label for="roomStartSelect" class="label">Waktu Buka</label>
+                        <select id="roomStartSelect" class="input select" required></select>
+                        <span id="err-roomStartSelect" class="field-error" role="alert"></span>
+                    </div>
+
+                    <div class="field">
+                        <label for="roomEndSelect" class="label">Waktu Tutup</label>
+                        <select id="roomEndSelect" class="input select" required></select>
+                        <span id="err-roomEndSelect" class="field-error" role="alert"></span>
+                    </div>
+
+                    <div class="field">
+                        <label for="roomMaxDurationSelect" class="label">Had Tempoh</label>
+                        <select id="roomMaxDurationSelect" class="input select">
+                            <option value="0">Tiada Had</option>
+                            <option value="60">1 Jam</option>
+                            <option value="120">2 Jam</option>
+                            <option value="180">3 Jam</option>
+                            <option value="240">4 Jam</option>
+                            <option value="360">6 Jam</option>
+                            <option value="480">8 Jam</option>
+                        </select>
+                        <span id="err-roomMaxDurationSelect" class="field-error" role="alert"></span>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <div class="label-row">
+                        <span class="label">Hari Operasi</span>
+                        <div class="quick-pills">
+                            <button type="button" class="quick-pill" data-day-preset="all">Setiap Hari</button>
+                            <button type="button" class="quick-pill" data-day-preset="kedah">Ahd–Kha</button>
+                            <button type="button" class="quick-pill" data-day-preset="monfri">Isn–Jum</button>
+                        </div>
+                    </div>
+                    <div id="roomDaysPicker" class="day-picker" role="group" aria-label="Pilih hari operasi bilik">
+                        <button type="button" class="day-toggle is-on" data-day="0" aria-pressed="true">Ahd</button>
+                        <button type="button" class="day-toggle is-on" data-day="1" aria-pressed="true">Isn</button>
+                        <button type="button" class="day-toggle is-on" data-day="2" aria-pressed="true">Sel</button>
+                        <button type="button" class="day-toggle is-on" data-day="3" aria-pressed="true">Rab</button>
+                        <button type="button" class="day-toggle is-on" data-day="4" aria-pressed="true">Kha</button>
+                        <button type="button" class="day-toggle is-on" data-day="5" aria-pressed="true">Jum</button>
+                        <button type="button" class="day-toggle is-on" data-day="6" aria-pressed="true">Sab</button>
+                    </div>
+                    <span id="err-roomDaysPicker" class="field-error" role="alert"></span>
+                </div>
+
+                <label class="switch-row">
+                    <input type="checkbox" id="roomActiveCheckbox" checked>
+                    <span>
+                        <strong>Buka untuk Tempahan</strong>
+                        <small>Nyahaktifkan jika bilik ditutup sementara untuk penyelenggaraan</small>
+                    </span>
+                </label>
+
+                <div class="modal-actions modal-actions-split">
+                    <button type="button" id="archiveRoomBtn" class="btn btn-danger-ghost btn-sm" hidden>Arkib
+                        Bilik</button>
+                    <div class="modal-actions">
+                        <button type="button" id="cancelRoomEditBtn" class="btn btn-secondary">Kembali</button>
+                        <button type="submit" id="saveRoomBtn" class="btn btn-primary">
+                            <span id="saveRoomSpinner" class="spinner" hidden aria-hidden="true"></span>
+                            <span id="saveRoomText">Simpan Bilik</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ADMIN QR CODE GENERATOR MODAL -->
+    <div id="qrModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qrModalTitle" hidden>
+        <div class="modal-panel modal-panel-md">
+            <div class="modal-head">
+                <div>
+                    <h3 id="qrModalTitle" class="modal-title">Kod QR Tempahan Pantas</h3>
+                    <p class="modal-sub">Imbas QR untuk membuka terus borang bagi bilik pilihan</p>
+                </div>
+                <button type="button" id="closeQrModalBtn" class="icon-btn" aria-label="Tutup tetingkap">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="field">
+                <label for="qrRoomSelect" class="label">Pilih Bilik / Ruang</label>
+                <select id="qrRoomSelect" class="input select"></select>
+            </div>
+
+            <div id="qrLocalhostNotice" class="qr-notice" hidden>
+                Pautan menggunakan alamat tempatan (localhost). Jana QR melalui pautan rasmi GitHub Pages sebelum
+                mencetak poster.
+            </div>
+
+            <div class="qr-preview-card">
+                <div class="qr-preview-head">
+                    <span id="qrPreviewCode" class="qr-preview-badge">BMU</span>
+                    <strong id="qrPreviewName" class="qr-preview-title">Bilik Mesyuarat Utama</strong>
+                    <span id="qrPreviewMeta" class="qr-preview-meta">08:00 – 19:00</span>
+                </div>
+                <div id="qrSvgMount" class="qr-svg-mount" aria-label="Pratonton Kod QR"></div>
+                <p class="qr-preview-cta">Imbas untuk semak jadual &amp; buat tempahan</p>
+            </div>
+
+            <div class="qr-url-row">
+                <input type="text" id="qrUrlOutput" class="input qr-url-input" readonly
+                    aria-label="Pautan terus tempahan bilik">
+                <button type="button" id="copyQrUrlBtn" class="btn btn-secondary btn-sm">Salin</button>
+            </div>
+
+            <div class="qr-download-actions">
+                <button type="button" id="downloadQrPngBtn" class="btn btn-primary btn-full">
+                    Muat Turun Poster Pintu (PNG)
+                </button>
+                <button type="button" id="downloadQrSvgBtn" class="btn btn-secondary btn-full">
+                    Muat Turun QR Sahaja (SVG)
+                </button>
+            </div>
         </div>
     </div>
 

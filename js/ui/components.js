@@ -1,499 +1,787 @@
-// Safe DOM rendering components (zero innerHTML usage)
+// Safe DOM rendering components for multi-room booking UI (zero innerHTML usage)
 import { createSvgIcon } from '../utils/icons.js';
 import {
-  OPERATING_START_MINS,
-  OPERATING_END_MINS,
-  SLOT_STEP_MINS,
-  formatDateLongMY,
-  formatDateMY,
-  formatDurationMY,
-  formatGroupDateHeader,
-  generateTimeOptions,
-  getCurrentMinutesOfDay,
-  getMinimumStartMinsForDate,
-  getTodayISO,
-  hasTimeOverlap,
-  isOngoingBooking,
-  isPastBooking,
-  minutesToTime,
-  timeToMinutes,
+    OPERATING_START_MINS,
+    OPERATING_END_MINS,
+    SLOT_STEP_MINS,
+    formatAllowedDaysMY,
+    formatDateLongMY,
+    formatDateMY,
+    formatDurationMY,
+    formatGroupDateHeader,
+    formatRoomHours,
+    generateTimeOptions,
+    getCurrentMinutesOfDay,
+    getMinimumStartMinsForDate,
+    getTodayISO,
+    hasTimeOverlap,
+    isOngoingBooking,
+    isPastBooking,
+    isRoomOpenOnDate,
+    minutesToTime,
+    timeToMinutes,
 } from '../utils/time.js';
 
-export function populateTimeSelects(startSelect, endSelect) {
-  const startOptions = generateTimeOptions(OPERATING_START_MINS, OPERATING_END_MINS - SLOT_STEP_MINS);
-  const endOptions = generateTimeOptions(OPERATING_START_MINS + SLOT_STEP_MINS, OPERATING_END_MINS);
-
-  startSelect.replaceChildren();
-  for (const opt of startOptions) {
-    const el = document.createElement('option');
-    el.value = opt.value;
-    el.textContent = opt.value;
-    startSelect.appendChild(el);
-  }
-
-  endSelect.replaceChildren();
-  for (const opt of endOptions) {
-    const el = document.createElement('option');
-    el.value = opt.value;
-    el.textContent = opt.value;
-    endSelect.appendChild(el);
-  }
+function getRoomWindow(room) {
+    const startMins = Number.isInteger(room?.startMins) ? room.startMins : OPERATING_START_MINS;
+    const endMins = Number.isInteger(room?.endMins) ? room.endMins : OPERATING_END_MINS;
+    const maxDurationMins = Number.isInteger(room?.maxDurationMins) ? room.maxDurationMins : 0;
+    return { startMins, endMins, maxDurationMins };
 }
 
-// Disables elapsed start times for today and returns false if no bookable slot remains
-export function syncTimeSelectsForDate(startSelect, endSelect, selectedDate) {
-  const minStartMins = getMinimumStartMinsForDate(selectedDate);
-  const dayClosed = minStartMins >= OPERATING_END_MINS;
+// Populates booking start/end selects bounded by the active room's operating hours
+export function populateTimeSelects(startSelect, endSelect, room) {
+    const { startMins, endMins } = getRoomWindow(room);
+    const startOptions = generateTimeOptions(startMins, endMins - SLOT_STEP_MINS);
+    const endOptions = generateTimeOptions(startMins + SLOT_STEP_MINS, endMins);
 
-  startSelect.disabled = dayClosed;
-  endSelect.disabled = dayClosed;
-
-  if (dayClosed) {
-    return false;
-  }
-
-  const currentStart = startSelect.value;
-  let hasValidCurrentStart = false;
-  let firstValidStart = null;
-
-  for (const option of startSelect.options) {
-    const optionMins = timeToMinutes(option.value);
-    const isPast = optionMins < minStartMins;
-    option.disabled = isPast;
-    option.hidden = isPast;
-
-    if (!isPast) {
-      if (!firstValidStart) firstValidStart = option.value;
-      if (option.value === currentStart) hasValidCurrentStart = true;
+    startSelect.replaceChildren();
+    for (const opt of startOptions) {
+        const el = document.createElement('option');
+        el.value = opt.value;
+        el.textContent = opt.value;
+        startSelect.appendChild(el);
     }
-  }
 
-  if (!hasValidCurrentStart && firstValidStart) {
-    const preferredFuture = selectedDate > getTodayISO() ? '09:00' : firstValidStart;
-    startSelect.value =
-      timeToMinutes(preferredFuture) >= minStartMins ? preferredFuture : firstValidStart;
-  }
-
-  syncEndTimeOptions(startSelect, endSelect);
-  return true;
-}
-
-export function syncEndTimeOptions(startSelect, endSelect, preferredEnd = null) {
-  const startMins = timeToMinutes(startSelect.value);
-  const currentEnd = preferredEnd || endSelect.value;
-  let validCurrent = false;
-
-  for (const option of endSelect.options) {
-    const optionMins = timeToMinutes(option.value);
-    const isInvalid = !Number.isNaN(startMins) && optionMins <= startMins;
-    option.disabled = isInvalid;
-    option.hidden = isInvalid;
-    if (!isInvalid && option.value === currentEnd) {
-      validCurrent = true;
+    endSelect.replaceChildren();
+    for (const opt of endOptions) {
+        const el = document.createElement('option');
+        el.value = opt.value;
+        el.textContent = opt.value;
+        endSelect.appendChild(el);
     }
-  }
-
-  if (validCurrent) {
-    endSelect.value = currentEnd;
-  } else if (!Number.isNaN(startMins)) {
-    const nextMins = Math.min(startMins + 60, OPERATING_END_MINS);
-    const fallback = minutesToTime(nextMins > startMins ? nextMins : startMins + SLOT_STEP_MINS);
-    endSelect.value = fallback;
-  }
 }
 
-// Shimmer skeleton for the 11-hour slot grid during initial Firestore load
-export function renderSlotTimelineSkeleton(gridEl, dateLabelEl, summaryEl, selectedDate) {
-  dateLabelEl.textContent = formatDateLongMY(selectedDate);
-  summaryEl.textContent = 'Memuatkan ketersediaan slot...';
-  gridEl.replaceChildren();
+// Populates 24-hour selectors inside the Admin Room Editor modal
+export function populateRoomEditorTimeSelects(startSelect, endSelect) {
+    const openOptions = generateTimeOptions(0, 1380);
+    const closeOptions = generateTimeOptions(60, 1440);
 
-  for (let hourMins = OPERATING_START_MINS; hourMins < OPERATING_END_MINS; hourMins += 60) {
-    const group = document.createElement('div');
-    group.className = 'hour-group';
+    startSelect.replaceChildren();
+    for (const opt of openOptions) {
+        const el = document.createElement('option');
+        el.value = opt.value;
+        el.textContent = opt.value;
+        startSelect.appendChild(el);
+    }
 
-    const label = document.createElement('span');
-    label.className = 'hour-label';
-    label.textContent = minutesToTime(hourMins).slice(0, 2);
+    endSelect.replaceChildren();
+    for (const opt of closeOptions) {
+        const el = document.createElement('option');
+        el.value = opt.value;
+        el.textContent = opt.value;
+        endSelect.appendChild(el);
+    }
+}
 
-    const block = document.createElement('div');
-    block.className = 'skeleton skeleton-slot';
+// Disables elapsed slots or unavailable days and returns availability status reason
+export function syncTimeSelectsForDate(startSelect, endSelect, selectedDate, room) {
+    if (room && (!room.active || room.archived)) {
+        startSelect.disabled = true;
+        endSelect.disabled = true;
+        return { bookable: false, reason: 'inactive' };
+    }
 
-    group.append(label, block);
-    gridEl.appendChild(group);
-  }
+    if (!isRoomOpenOnDate(selectedDate, room)) {
+        startSelect.disabled = true;
+        endSelect.disabled = true;
+        return { bookable: false, reason: 'closed_day' };
+    }
+
+    const { startMins: roomStart, endMins: roomEnd } = getRoomWindow(room);
+    const minStartMins = getMinimumStartMinsForDate(selectedDate, room);
+    if (minStartMins >= roomEnd) {
+        startSelect.disabled = true;
+        endSelect.disabled = true;
+        return { bookable: false, reason: 'day_ended' };
+    }
+
+    startSelect.disabled = false;
+    endSelect.disabled = false;
+
+    const currentStart = startSelect.value;
+    let hasValidCurrentStart = false;
+    let firstValidStart = null;
+
+    for (const option of startSelect.options) {
+        const optionMins = timeToMinutes(option.value);
+        const isOutOfBounds = optionMins < minStartMins || optionMins >= roomEnd;
+        option.disabled = isOutOfBounds;
+        option.hidden = isOutOfBounds;
+
+        if (!isOutOfBounds) {
+            if (!firstValidStart) firstValidStart = option.value;
+            if (option.value === currentStart) hasValidCurrentStart = true;
+        }
+    }
+
+    if (!hasValidCurrentStart && firstValidStart) {
+        const preferredFuture = selectedDate > getTodayISO() ? '09:00' : firstValidStart;
+        const prefMins = timeToMinutes(preferredFuture);
+        startSelect.value =
+            prefMins >= Math.max(roomStart, minStartMins) && prefMins < roomEnd
+                ? preferredFuture
+                : firstValidStart;
+    }
+
+    syncEndTimeOptions(startSelect, endSelect, room);
+    return { bookable: true, reason: null };
+}
+
+// Enforces end > start and caps end options to the room's max duration (Poka-Yoke)
+export function syncEndTimeOptions(startSelect, endSelect, room, preferredEnd = null) {
+    const { endMins: roomEnd, maxDurationMins } = getRoomWindow(room);
+    const startMins = timeToMinutes(startSelect.value);
+    const maxAllowedEnd =
+        !Number.isNaN(startMins) && maxDurationMins > 0
+            ? Math.min(roomEnd, startMins + maxDurationMins)
+            : roomEnd;
+
+    const currentEnd = preferredEnd || endSelect.value;
+    let validCurrent = false;
+
+    for (const option of endSelect.options) {
+        const optionMins = timeToMinutes(option.value);
+        const isInvalid =
+            Number.isNaN(startMins) || optionMins <= startMins || optionMins > maxAllowedEnd;
+        option.disabled = isInvalid;
+        option.hidden = isInvalid;
+        if (!isInvalid && option.value === currentEnd) {
+            validCurrent = true;
+        }
+    }
+
+    if (validCurrent) {
+        endSelect.value = currentEnd;
+    } else if (!Number.isNaN(startMins)) {
+        const defaultSpan = maxDurationMins > 0 ? Math.min(60, maxDurationMins) : 60;
+        const nextMins = Math.min(startMins + defaultSpan, maxAllowedEnd);
+        const fallback = minutesToTime(nextMins > startMins ? nextMins : startMins + SLOT_STEP_MINS);
+        endSelect.value = fallback;
+    }
+}
+
+// Computes real-time room occupancy state for tabs and status strip
+export function getRoomLiveStatus(room, allBookings) {
+    if (!room || !room.active || room.archived) {
+        return { state: 'closed', reason: 'inactive', current: null, next: null };
+    }
+
+    const todayISO = getTodayISO();
+    if (!isRoomOpenOnDate(todayISO, room)) {
+        return { state: 'closed', reason: 'closed_day', current: null, next: null };
+    }
+
+    const { startMins, endMins } = getRoomWindow(room);
+    const nowMins = getCurrentMinutesOfDay();
+    if (nowMins < startMins || nowMins >= endMins) {
+        return { state: 'closed', reason: 'after_hours', current: null, next: null };
+    }
+
+    const todayBookings = allBookings.filter((b) => b.roomId === room.id && b.tarikh === todayISO);
+    const current = todayBookings.find((b) => b.startMins <= nowMins && nowMins < b.endMins) || null;
+    if (current) {
+        return { state: 'occupied', reason: 'in_meeting', current, next: null };
+    }
+
+    const next = todayBookings.find((b) => b.startMins > nowMins) || null;
+    return { state: 'free', reason: 'available', current: null, next };
+}
+
+// Renders interactive multi-room switcher tabs with live occupancy dots
+export function renderRoomSwitcher({
+    wrapEl,
+    barEl,
+    rooms,
+    selectedRoomId,
+    allBookings,
+    isAdminMode,
+    onSelectRoom,
+}) {
+    const visibleRooms = rooms.filter((r) => !r.archived);
+    const shouldShow = visibleRooms.length > 1 || isAdminMode;
+    wrapEl.hidden = !shouldShow;
+    barEl.replaceChildren();
+
+    if (!shouldShow) return;
+
+    const fragment = document.createDocumentFragment();
+
+    for (const room of visibleRooms) {
+        const live = getRoomLiveStatus(room, allBookings);
+        const isActive = room.id === selectedRoomId;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'room-tab';
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', String(isActive));
+        btn.dataset.status = live.state;
+
+        if (isActive) btn.classList.add('is-active');
+        if (!room.active) btn.classList.add('is-closed-room');
+
+        const dot = document.createElement('span');
+        dot.className = 'room-tab-dot';
+        dot.setAttribute('aria-hidden', 'true');
+
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = room.name;
+
+        const codeSpan = document.createElement('span');
+        codeSpan.className = 'room-tab-code';
+        codeSpan.textContent = !room.active ? 'DITUTUP' : room.code;
+
+        btn.append(dot, nameSpan, codeSpan);
+        btn.addEventListener('click', () => onSelectRoom(room.id));
+        fragment.appendChild(btn);
+    }
+
+    barEl.appendChild(fragment);
+}
+
+// Shimmer skeleton for the dynamic-hours slot grid during initial Firestore load
+export function renderSlotTimelineSkeleton(gridEl, dateLabelEl, summaryEl, selectedDate, room) {
+    const { startMins, endMins } = getRoomWindow(room);
+    const firstHour = Math.floor(startMins / 60) * 60;
+    const lastHour = Math.ceil(endMins / 60) * 60;
+    const totalHours = Math.max(1, (lastHour - firstHour) / 60);
+    gridEl.style.setProperty('--timeline-cols', String(Math.min(Math.max(totalHours, 4), 12)));
+
+    dateLabelEl.textContent = formatDateLongMY(selectedDate);
+    summaryEl.textContent = 'Memuatkan ketersediaan slot...';
+    gridEl.replaceChildren();
+
+    for (let hourMins = firstHour; hourMins < lastHour; hourMins += 60) {
+        const group = document.createElement('div');
+        group.className = 'hour-group';
+
+        const label = document.createElement('span');
+        label.className = 'hour-label';
+        label.textContent = minutesToTime(hourMins).slice(0, 2);
+
+        const block = document.createElement('div');
+        block.className = 'skeleton skeleton-slot';
+
+        group.append(label, block);
+        gridEl.appendChild(group);
+    }
 }
 
 // Shimmer skeleton for the schedule panel during initial Firestore load
 export function renderBookingListSkeleton(containerEl) {
-  containerEl.replaceChildren();
+    containerEl.replaceChildren();
 
-  for (let g = 0; g < 2; g += 1) {
-    const group = document.createElement('div');
-    group.className = 'skeleton-group';
+    for (let g = 0; g < 2; g += 1) {
+        const group = document.createElement('div');
+        group.className = 'skeleton-group';
 
-    const header = document.createElement('div');
-    header.className = 'skeleton skeleton-header';
-    group.appendChild(header);
+        const header = document.createElement('div');
+        header.className = 'skeleton skeleton-header';
+        group.appendChild(header);
 
-    const cardsPerGroup = g === 0 ? 2 : 1;
-    for (let c = 0; c < cardsPerGroup; c += 1) {
-      const card = document.createElement('div');
-      card.className = 'skeleton-card';
+        const cardsPerGroup = g === 0 ? 2 : 1;
+        for (let c = 0; c < cardsPerGroup; c += 1) {
+            const card = document.createElement('div');
+            card.className = 'skeleton-card';
 
-      const line1 = document.createElement('div');
-      line1.className = 'skeleton skeleton-line-lg';
-      const line2 = document.createElement('div');
-      line2.className = 'skeleton skeleton-line-md';
-      const line3 = document.createElement('div');
-      line3.className = 'skeleton skeleton-line-sm';
+            const line1 = document.createElement('div');
+            line1.className = 'skeleton skeleton-line-lg';
+            const line2 = document.createElement('div');
+            line2.className = 'skeleton skeleton-line-md';
+            const line3 = document.createElement('div');
+            line3.className = 'skeleton skeleton-line-sm';
 
-      card.append(line1, line2, line3);
-      group.appendChild(card);
+            card.append(line1, line2, line3);
+            group.appendChild(card);
+        }
+
+        containerEl.appendChild(group);
+    }
+}
+
+// Live room occupancy indicator for the currently selected room
+export function renderRoomStatus({ indicatorEl, primaryEl, secondaryEl, hoursTagEl, room, bookings, isLoading }) {
+    if (hoursTagEl && room) {
+        const limitText = room.maxDurationMins > 0 ? ` · Had ${formatDurationMY(room.maxDurationMins)}` : '';
+        hoursTagEl.textContent = `${formatRoomHours(room)} · ${formatAllowedDaysMY(room.allowedDays)}${limitText}`;
     }
 
-    containerEl.appendChild(group);
-  }
+    if (isLoading) {
+        indicatorEl.dataset.state = 'loading';
+        primaryEl.textContent = 'Menyemak status bilik...';
+        secondaryEl.textContent = '';
+        return;
+    }
+
+    const live = getRoomLiveStatus(room, bookings);
+    indicatorEl.dataset.state = live.state;
+
+    if (live.reason === 'inactive') {
+        primaryEl.textContent = 'Ditutup Sementara';
+        secondaryEl.textContent = '· Bilik tidak dibuka untuk tempahan buat masa ini';
+        return;
+    }
+
+    if (live.reason === 'closed_day') {
+        primaryEl.textContent = 'Tidak Beroperasi Hari Ini';
+        secondaryEl.textContent = `· Hari operasi: ${formatAllowedDaysMY(room.allowedDays)}`;
+        return;
+    }
+
+    if (live.reason === 'after_hours') {
+        primaryEl.textContent = 'Di Luar Waktu Operasi';
+        secondaryEl.textContent = '· Tempahan untuk hari berikutnya dibuka 24 jam';
+        return;
+    }
+
+    if (live.state === 'occupied' && live.current) {
+        primaryEl.textContent = 'Sedang Digunakan';
+        secondaryEl.textContent = `· ${live.current.jabatan} hingga ${live.current.masaTamat}`;
+        return;
+    }
+
+    primaryEl.textContent = 'Tersedia Sekarang';
+    secondaryEl.textContent = live.next
+        ? `· Mesyuarat seterusnya pada ${live.next.masaMula}`
+        : '· Tiada mesyuarat dijadualkan hari ini';
 }
 
-// Live room occupancy indicator (free, occupied, or outside operating hours)
-export function renderRoomStatus({ indicatorEl, primaryEl, secondaryEl, bookings, isLoading }) {
-  if (isLoading) {
-    indicatorEl.dataset.state = 'loading';
-    primaryEl.textContent = 'Menyemak status bilik...';
-    secondaryEl.textContent = '';
-    return;
-  }
-
-  const nowMins = getCurrentMinutesOfDay();
-  const todayISO = getTodayISO();
-
-  if (nowMins < OPERATING_START_MINS || nowMins >= OPERATING_END_MINS) {
-    indicatorEl.dataset.state = 'closed';
-    primaryEl.textContent = 'Di Luar Waktu Operasi';
-    secondaryEl.textContent = 'Tempahan untuk hari berikutnya dibuka 24 jam';
-    return;
-  }
-
-  const todayBookings = bookings.filter((b) => b.tarikh === todayISO);
-  const current = todayBookings.find((b) => b.startMins <= nowMins && nowMins < b.endMins);
-
-  if (current) {
-    indicatorEl.dataset.state = 'occupied';
-    primaryEl.textContent = 'Sedang Digunakan';
-    secondaryEl.textContent = `· ${current.jabatan} hingga ${current.masaTamat}`;
-    return;
-  }
-
-  const next = todayBookings.find((b) => b.startMins > nowMins);
-  indicatorEl.dataset.state = 'free';
-  primaryEl.textContent = 'Tersedia Sekarang';
-  secondaryEl.textContent = next
-    ? `· Mesyuarat seterusnya pada ${next.masaMula}`
-    : '· Tiada mesyuarat dijadualkan hari ini';
-}
-
-// Renders 11 hour columns with 22 genuinely clickable 30-minute slot buttons
+// Renders auto-scaling hourly columns with clickable 30-minute slot buttons
 export function renderSlotTimeline({
-  gridEl,
-  dateLabelEl,
-  summaryEl,
-  selectedDate,
-  bookingsOnDate,
-  selectedStartMins,
-  selectedEndMins,
-  dayClosed,
-  onSlotPick,
+    gridEl,
+    dateLabelEl,
+    summaryEl,
+    selectedDate,
+    room,
+    bookingsOnDate,
+    selectedStartMins,
+    selectedEndMins,
+    closedReason,
+    onSlotPick,
 }) {
-  dateLabelEl.textContent = formatDateLongMY(selectedDate);
-  gridEl.replaceChildren();
+    const { startMins: roomStart, endMins: roomEnd } = getRoomWindow(room);
+    const firstHour = Math.floor(roomStart / 60) * 60;
+    const lastHour = Math.ceil(roomEnd / 60) * 60;
+    const totalHours = Math.max(1, (lastHour - firstHour) / 60);
+    gridEl.style.setProperty('--timeline-cols', String(Math.min(Math.max(totalHours, 4), 12)));
 
-  const minStartMins = getMinimumStartMinsForDate(selectedDate);
-  let availableSubSlots = 0;
-  const totalSubSlots = (OPERATING_END_MINS - OPERATING_START_MINS) / SLOT_STEP_MINS;
+    dateLabelEl.textContent = formatDateLongMY(selectedDate);
+    gridEl.replaceChildren();
 
-  const hasValidRange =
-    !dayClosed &&
-    !Number.isNaN(selectedStartMins) &&
-    !Number.isNaN(selectedEndMins) &&
-    selectedEndMins > selectedStartMins;
+    const isUnavailable = Boolean(closedReason);
+    const minStartMins = getMinimumStartMinsForDate(selectedDate, room);
+    const totalSubSlots = Math.max(1, (roomEnd - roomStart) / SLOT_STEP_MINS);
+    let availableSubSlots = 0;
 
-  for (let hourMins = OPERATING_START_MINS; hourMins < OPERATING_END_MINS; hourMins += 60) {
-    const group = document.createElement('div');
-    group.className = 'hour-group';
+    const hasValidRange =
+        !isUnavailable &&
+        !Number.isNaN(selectedStartMins) &&
+        !Number.isNaN(selectedEndMins) &&
+        selectedEndMins > selectedStartMins;
 
-    const label = document.createElement('span');
-    label.className = 'hour-label';
-    label.textContent = minutesToTime(hourMins).slice(0, 2);
+    for (let hourMins = firstHour; hourMins < lastHour; hourMins += 60) {
+        const group = document.createElement('div');
+        group.className = 'hour-group';
 
-    const halfWrap = document.createElement('div');
-    halfWrap.className = 'half-slots';
+        const label = document.createElement('span');
+        label.className = 'hour-label';
+        label.textContent = minutesToTime(hourMins).slice(0, 2);
 
-    for (const offset of [0, 30]) {
-      const slotStart = hourMins + offset;
-      const slotEnd = slotStart + SLOT_STEP_MINS;
-      const isPast = slotStart < minStartMins;
-      const bookedBy = bookingsOnDate.find((b) =>
-        hasTimeOverlap(slotStart, slotEnd, b.startMins, b.endMins)
-      );
-      const isBusy = Boolean(bookedBy);
-      const isPicked =
-        hasValidRange && hasTimeOverlap(slotStart, slotEnd, selectedStartMins, selectedEndMins);
+        const halfWrap = document.createElement('div');
+        halfWrap.className = 'half-slots';
 
-      if (!isPast && !isBusy) {
-        availableSubSlots += 1;
-      }
+        for (const offset of [0, 30]) {
+            const slotStart = hourMins + offset;
+            const slotEnd = slotStart + SLOT_STEP_MINS;
+            const outOfWindow = slotStart < roomStart || slotEnd > roomEnd;
+            const isPast = outOfWindow || isUnavailable || slotStart < minStartMins;
+            const bookedBy = !outOfWindow
+                ? bookingsOnDate.find((b) => hasTimeOverlap(slotStart, slotEnd, b.startMins, b.endMins))
+                : null;
+            const isBusy = Boolean(bookedBy);
+            const isPicked =
+                hasValidRange && hasTimeOverlap(slotStart, slotEnd, selectedStartMins, selectedEndMins);
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'slot-btn';
+            if (!isPast && !isBusy) {
+                availableSubSlots += 1;
+            }
 
-      const slotRangeText = `${minutesToTime(slotStart)} – ${minutesToTime(slotEnd)}`;
-      let statusLabel = 'Kosong (klik untuk pilih)';
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'slot-btn';
 
-      if (isBusy && isPicked) {
-        btn.classList.add('is-clash');
-        btn.disabled = true;
-        statusLabel = `Bertindih dengan ${bookedBy.nama}`;
-      } else if (isPicked) {
-        btn.classList.add('is-selected');
-        statusLabel = 'Pilihan anda (klik untuk mula di sini)';
-      } else if (isBusy) {
-        btn.classList.add('is-busy');
-        btn.disabled = true;
-        statusLabel = `Ditempah oleh ${bookedBy.nama} (${bookedBy.masaMula} – ${bookedBy.masaTamat})`;
-      } else if (isPast) {
-        btn.classList.add('is-past');
-        btn.disabled = true;
-        statusLabel = 'Waktu telah berlalu';
-      } else {
-        btn.classList.add('is-free');
-      }
+            const slotRangeText = `${minutesToTime(slotStart)} – ${minutesToTime(slotEnd)}`;
+            let statusLabel = 'Kosong (klik untuk pilih)';
 
-      btn.title = `${slotRangeText}: ${statusLabel}`;
-      btn.setAttribute('aria-label', `${slotRangeText}, ${statusLabel}`);
+            if (outOfWindow) {
+                btn.classList.add('is-past');
+                btn.disabled = true;
+                statusLabel = 'Di luar waktu operasi bilik';
+            } else if (isBusy && isPicked) {
+                btn.classList.add('is-clash');
+                btn.disabled = true;
+                statusLabel = `Bertindih dengan ${bookedBy.nama}`;
+            } else if (isPicked) {
+                btn.classList.add('is-selected');
+                statusLabel = 'Pilihan anda (klik untuk mula di sini)';
+            } else if (isBusy) {
+                btn.classList.add('is-busy');
+                btn.disabled = true;
+                statusLabel = `Ditempah oleh ${bookedBy.nama} (${bookedBy.masaMula} – ${bookedBy.masaTamat})`;
+            } else if (isPast) {
+                btn.classList.add('is-past');
+                btn.disabled = true;
+                statusLabel = closedReason === 'inactive'
+                    ? 'Bilik ditutup sementara'
+                    : closedReason === 'closed_day'
+                        ? 'Bilik tidak beroperasi pada hari ini'
+                        : 'Waktu telah berlalu';
+            } else {
+                btn.classList.add('is-free');
+            }
 
-      if (!btn.disabled && typeof onSlotPick === 'function') {
-        btn.addEventListener('click', () => onSlotPick(slotStart));
-      }
+            btn.title = `${slotRangeText}: ${statusLabel}`;
+            btn.setAttribute('aria-label', `${slotRangeText}, ${statusLabel}`);
 
-      halfWrap.appendChild(btn);
+            if (!btn.disabled && typeof onSlotPick === 'function') {
+                btn.addEventListener('click', () => onSlotPick(slotStart));
+            }
+
+            halfWrap.appendChild(btn);
+        }
+
+        group.append(label, halfWrap);
+        gridEl.appendChild(group);
     }
 
-    group.append(label, halfWrap);
-    gridEl.appendChild(group);
-  }
-
-  if (dayClosed) {
-    summaryEl.textContent = 'Waktu tempahan hari ini telah tamat. Pilih tarikh lain.';
-  } else if (availableSubSlots === 0) {
-    summaryEl.textContent = 'Penuh. Tiada slot kosong berbaki pada tarikh ini.';
-  } else if (bookingsOnDate.length === 0) {
-    summaryEl.textContent = `Semua ${availableSubSlots} slot (30 min) masih kosong pada tarikh ini.`;
-  } else {
-    summaryEl.textContent = `${bookingsOnDate.length} tempahan aktif · ${availableSubSlots}/${totalSubSlots} slot (30 min) masih kosong.`;
-  }
+    if (closedReason === 'inactive') {
+        summaryEl.textContent = 'Bilik ini ditutup sementara untuk penyelenggaraan.';
+    } else if (closedReason === 'closed_day') {
+        summaryEl.textContent = `Bilik tidak beroperasi pada hari ini (${formatAllowedDaysMY(room.allowedDays)}).`;
+    } else if (closedReason === 'day_ended') {
+        summaryEl.textContent = 'Waktu tempahan hari ini telah tamat. Pilih tarikh lain.';
+    } else if (availableSubSlots === 0) {
+        summaryEl.textContent = 'Penuh. Tiada slot kosong berbaki pada tarikh ini.';
+    } else if (bookingsOnDate.length === 0) {
+        summaryEl.textContent = `Semua ${availableSubSlots} slot (30 min) masih kosong pada tarikh ini.`;
+    } else {
+        summaryEl.textContent = `${bookingsOnDate.length} tempahan aktif · ${availableSubSlots}/${totalSubSlots} slot (30 min) masih kosong.`;
+    }
 }
 
 // Updates the live summary / conflict strip directly above the submit button
 export function renderBookingPreview({
-  stripEl,
-  iconEl,
-  textEl,
-  stateType,
-  selectedDate,
-  startStr,
-  endStr,
-  durationMins,
-  conflictBooking,
+    stripEl,
+    iconEl,
+    textEl,
+    stateType,
+    room,
+    selectedDate,
+    startStr,
+    endStr,
+    durationMins,
+    conflictBooking,
 }) {
-  stripEl.dataset.state = stateType;
-  iconEl.replaceChildren();
+    stripEl.dataset.state = stateType === 'ready' ? 'ready' : 'closed';
+    if (stateType === 'clash') stripEl.dataset.state = 'clash';
+    iconEl.replaceChildren();
 
-  if (stateType === 'closed') {
-    iconEl.appendChild(createSvgIcon('alertCircle', 16));
-    textEl.textContent = 'Waktu tempahan hari ini telah tamat. Sila pilih tarikh lain.';
-    return;
-  }
+    if (stateType === 'inactive') {
+        iconEl.appendChild(createSvgIcon('alertCircle', 16));
+        textEl.textContent = `${room?.name || 'Bilik ini'} ditutup sementara untuk tempahan.`;
+        return;
+    }
 
-  if (stateType === 'clash' && conflictBooking) {
-    iconEl.appendChild(createSvgIcon('alertCircle', 16));
-    textEl.textContent = `Bertindih dengan ${conflictBooking.nama} (${conflictBooking.masaMula} – ${conflictBooking.masaTamat}).`;
-    return;
-  }
+    if (stateType === 'closed_day') {
+        iconEl.appendChild(createSvgIcon('alertCircle', 16));
+        textEl.textContent = `Bilik tidak beroperasi pada tarikh ini (${formatAllowedDaysMY(room?.allowedDays)}).`;
+        return;
+    }
 
-  iconEl.appendChild(createSvgIcon('checkCircle', 16));
-  const durationLabel = formatDurationMY(durationMins);
-  textEl.textContent = `Slot tersedia · ${formatDateLongMY(selectedDate)}, ${startStr} – ${endStr} (${durationLabel})`;
+    if (stateType === 'closed') {
+        iconEl.appendChild(createSvgIcon('alertCircle', 16));
+        textEl.textContent = 'Waktu tempahan hari ini telah tamat. Sila pilih tarikh lain.';
+        return;
+    }
+
+    if (stateType === 'clash' && conflictBooking) {
+        iconEl.appendChild(createSvgIcon('alertCircle', 16));
+        textEl.textContent = `Bertindih dengan ${conflictBooking.nama} (${conflictBooking.masaMula} – ${conflictBooking.masaTamat}).`;
+        return;
+    }
+
+    iconEl.appendChild(createSvgIcon('checkCircle', 16));
+    const durationLabel = formatDurationMY(durationMins);
+    const roomPrefix = room?.code ? `${room.code} · ` : '';
+    textEl.textContent = `${roomPrefix}${formatDateLongMY(selectedDate)}, ${startStr} – ${endStr} (${durationLabel})`;
 }
 
-// Renders bookings grouped by Malay relative date headers with explicit cancel button affordance
+// Renders bookings grouped by Malay relative date headers with optional room tag
 export function renderBookingList(
-  containerEl,
-  bookings,
-  {
-    onCancelRequest,
-    isAdminMode = false,
-    recentlyCreatedId = null,
-    hasActiveFilterOrSearch = false,
-    onResetView = null,
-  }
+    containerEl,
+    bookings,
+    {
+        onCancelRequest,
+        isAdminMode = false,
+        showRoomBadge = false,
+        roomMap = new Map(),
+        recentlyCreatedId = null,
+        hasActiveFilterOrSearch = false,
+        onResetView = null,
+    }
 ) {
-  containerEl.replaceChildren();
+    containerEl.replaceChildren();
 
-  if (bookings.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    empty.appendChild(createSvgIcon('inbox', 28));
+    if (bookings.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-state';
+        empty.appendChild(createSvgIcon('inbox', 28));
 
-    const msg = document.createElement('p');
-    msg.textContent = hasActiveFilterOrSearch
-      ? 'Tiada rekod tempahan sepadan dengan tapisan semasa.'
-      : 'Tiada rekod tempahan buat masa ini.';
-    empty.appendChild(msg);
+        const msg = document.createElement('p');
+        msg.textContent = hasActiveFilterOrSearch
+            ? 'Tiada rekod tempahan sepadan dengan tapisan semasa.'
+            : 'Tiada rekod tempahan buat masa ini.';
+        empty.appendChild(msg);
 
-    if (hasActiveFilterOrSearch && typeof onResetView === 'function') {
-      const resetBtn = document.createElement('button');
-      resetBtn.type = 'button';
-      resetBtn.className = 'btn btn-secondary empty-action-btn';
-      resetBtn.textContent = 'Papar Semua Rekod';
-      resetBtn.addEventListener('click', onResetView);
-      empty.appendChild(resetBtn);
+        if (hasActiveFilterOrSearch && typeof onResetView === 'function') {
+            const resetBtn = document.createElement('button');
+            resetBtn.type = 'button';
+            resetBtn.className = 'btn btn-secondary empty-action-btn';
+            resetBtn.textContent = 'Papar Semua Rekod';
+            resetBtn.addEventListener('click', onResetView);
+            empty.appendChild(resetBtn);
+        }
+
+        containerEl.appendChild(empty);
+        return null;
     }
 
-    containerEl.appendChild(empty);
-    return null;
-  }
-
-  // Group bookings by ISO date while preserving chronological sort order
-  const groups = new Map();
-  for (const item of bookings) {
-    if (!groups.has(item.tarikh)) {
-      groups.set(item.tarikh, []);
-    }
-    groups.get(item.tarikh).push(item);
-  }
-
-  const todayISO = getTodayISO();
-  const fragment = document.createDocumentFragment();
-  let highlightedCardEl = null;
-
-  for (const [isoDate, items] of groups.entries()) {
-    const section = document.createElement('div');
-    section.className = 'date-group';
-
-    const header = document.createElement('div');
-    header.className = 'date-group-header';
-
-    const dateTitle = document.createElement('span');
-    dateTitle.textContent = formatGroupDateHeader(isoDate);
-
-    const dateCount = document.createElement('span');
-    dateCount.className = 'date-group-count';
-    dateCount.textContent = `${items.length} tempahan`;
-
-    header.append(dateTitle, dateCount);
-    section.appendChild(header);
-
-    for (const item of items) {
-      const card = document.createElement('article');
-      card.className = 'booking-item';
-      card.dataset.bookingId = item.id;
-
-      const ongoing = isOngoingBooking(item.tarikh, item.startMins, item.endMins);
-      if (ongoing) {
-        card.classList.add('is-ongoing');
-      } else if (item.tarikh === todayISO) {
-        card.classList.add('is-today');
-      }
-
-      if (isPastBooking(item.tarikh, item.endMins)) {
-        card.classList.add('is-past');
-      }
-
-      if (recentlyCreatedId && item.id === recentlyCreatedId) {
-        card.classList.add('is-new-highlight');
-        highlightedCardEl = card;
-      }
-
-      const body = document.createElement('div');
-      body.className = 'booking-body';
-
-      const topRow = document.createElement('div');
-      topRow.className = 'booking-top';
-
-      const nameEl = document.createElement('span');
-      nameEl.className = 'booking-name';
-      nameEl.textContent = item.nama;
-
-      const deptEl = document.createElement('span');
-      deptEl.className = 'booking-dept';
-      deptEl.textContent = item.jabatan;
-
-      topRow.append(nameEl, deptEl);
-
-      if (ongoing) {
-        const liveTag = document.createElement('span');
-        liveTag.className = 'live-tag';
-        liveTag.textContent = 'Sedang Berlangsung';
-        topRow.appendChild(liveTag);
-      }
-
-      const metaRow = document.createElement('div');
-      metaRow.className = 'booking-meta';
-
-      const timeChip = document.createElement('span');
-      timeChip.className = 'meta-chip';
-      timeChip.appendChild(createSvgIcon('clock', 13));
-      const durationStr = formatDurationMY((item.endMins ?? 0) - (item.startMins ?? 0));
-      const timeText = document.createElement('span');
-      timeText.textContent = durationStr
-        ? `${item.masaMula} – ${item.masaTamat} (${durationStr})`
-        : `${item.masaMula} – ${item.masaTamat}`;
-      timeChip.appendChild(timeText);
-
-      metaRow.appendChild(timeChip);
-
-      const purposeEl = document.createElement('p');
-      purposeEl.className = 'booking-purpose';
-      purposeEl.textContent = item.tujuan;
-
-      body.append(topRow, metaRow, purposeEl);
-
-      // Explicit bordered button clarifies that this—not the card—is the interactive control
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'cancel-action-btn';
-      cancelBtn.title = isAdminMode ? 'Batalkan tempahan (Pentadbir)' : 'Batalkan tempahan';
-      cancelBtn.setAttribute('aria-label', `Batalkan tempahan ${item.nama}`);
-      cancelBtn.appendChild(createSvgIcon('trash', 13));
-      const btnLabel = document.createElement('span');
-      btnLabel.textContent = 'Batal';
-      cancelBtn.appendChild(btnLabel);
-      cancelBtn.addEventListener('click', () => onCancelRequest(item));
-
-      card.append(body, cancelBtn);
-      section.appendChild(card);
+    const groups = new Map();
+    for (const item of bookings) {
+        if (!groups.has(item.tarikh)) {
+            groups.set(item.tarikh, []);
+        }
+        groups.get(item.tarikh).push(item);
     }
 
-    fragment.appendChild(section);
-  }
+    const todayISO = getTodayISO();
+    const fragment = document.createDocumentFragment();
+    let highlightedCardEl = null;
 
-  containerEl.appendChild(fragment);
-  return highlightedCardEl;
+    for (const [isoDate, items] of groups.entries()) {
+        const section = document.createElement('div');
+        section.className = 'date-group';
+
+        const header = document.createElement('div');
+        header.className = 'date-group-header';
+
+        const dateTitle = document.createElement('span');
+        dateTitle.textContent = formatGroupDateHeader(isoDate);
+
+        const dateCount = document.createElement('span');
+        dateCount.className = 'date-group-count';
+        dateCount.textContent = `${items.length} tempahan`;
+
+        header.append(dateTitle, dateCount);
+        section.appendChild(header);
+
+        for (const item of items) {
+            const card = document.createElement('article');
+            card.className = 'booking-item';
+            card.dataset.bookingId = item.id;
+
+            const ongoing = isOngoingBooking(item.tarikh, item.startMins, item.endMins);
+            if (ongoing) {
+                card.classList.add('is-ongoing');
+            } else if (item.tarikh === todayISO) {
+                card.classList.add('is-today');
+            }
+
+            if (isPastBooking(item.tarikh, item.endMins)) {
+                card.classList.add('is-past');
+            }
+
+            if (recentlyCreatedId && item.id === recentlyCreatedId) {
+                card.classList.add('is-new-highlight');
+                highlightedCardEl = card;
+            }
+
+            const body = document.createElement('div');
+            body.className = 'booking-body';
+
+            const topRow = document.createElement('div');
+            topRow.className = 'booking-top';
+
+            if (showRoomBadge) {
+                const matchedRoom = roomMap.get(item.roomId);
+                const roomTag = document.createElement('span');
+                roomTag.className = 'booking-room-tag';
+                roomTag.textContent = matchedRoom?.code || item.roomId?.toUpperCase() || 'BMU';
+                topRow.appendChild(roomTag);
+            }
+
+            const nameEl = document.createElement('span');
+            nameEl.className = 'booking-name';
+            nameEl.textContent = item.nama;
+
+            const deptEl = document.createElement('span');
+            deptEl.className = 'booking-dept';
+            deptEl.textContent = item.jabatan;
+
+            topRow.append(nameEl, deptEl);
+
+            if (ongoing) {
+                const liveTag = document.createElement('span');
+                liveTag.className = 'live-tag';
+                liveTag.textContent = 'Sedang Berlangsung';
+                topRow.appendChild(liveTag);
+            }
+
+            const metaRow = document.createElement('div');
+            metaRow.className = 'booking-meta';
+
+            const timeChip = document.createElement('span');
+            timeChip.className = 'meta-chip';
+            timeChip.appendChild(createSvgIcon('clock', 13));
+            const durationStr = formatDurationMY((item.endMins ?? 0) - (item.startMins ?? 0));
+            const timeText = document.createElement('span');
+            timeText.textContent = durationStr
+                ? `${item.masaMula} – ${item.masaTamat} (${durationStr})`
+                : `${item.masaMula} – ${item.masaTamat}`;
+            timeChip.appendChild(timeText);
+
+            metaRow.appendChild(timeChip);
+
+            const purposeEl = document.createElement('p');
+            purposeEl.className = 'booking-purpose';
+            purposeEl.textContent = item.tujuan;
+
+            body.append(topRow, metaRow, purposeEl);
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'cancel-action-btn';
+            cancelBtn.title = isAdminMode ? 'Batalkan tempahan (Pentadbir)' : 'Batalkan tempahan';
+            cancelBtn.setAttribute('aria-label', `Batalkan tempahan ${item.nama}`);
+            cancelBtn.appendChild(createSvgIcon('trash', 13));
+            const btnLabel = document.createElement('span');
+            btnLabel.textContent = 'Batal';
+            cancelBtn.appendChild(btnLabel);
+            cancelBtn.addEventListener('click', () => onCancelRequest(item));
+
+            card.append(body, cancelBtn);
+            section.appendChild(card);
+        }
+
+        fragment.appendChild(section);
+    }
+
+    containerEl.appendChild(fragment);
+    return highlightedCardEl;
 }
 
-export function renderCancelSummary(containerEl, booking) {
-  containerEl.replaceChildren();
+export function renderCancelSummary(containerEl, booking, roomMap = new Map()) {
+    containerEl.replaceChildren();
 
-  const title = document.createElement('strong');
-  title.textContent = `${booking.nama} (${booking.jabatan})`;
+    const roomObj = roomMap.get(booking.roomId);
+    const roomLabel = roomObj?.name || booking.roomName || 'Bilik Mesyuarat Utama';
 
-  const detail = document.createElement('div');
-  detail.textContent = `${formatDateMY(booking.tarikh)} · ${booking.masaMula} – ${booking.masaTamat}`;
+    const title = document.createElement('strong');
+    title.textContent = `${booking.nama} (${booking.jabatan})`;
 
-  const purpose = document.createElement('div');
-  purpose.textContent = booking.tujuan;
+    const detail = document.createElement('div');
+    detail.textContent = `${roomLabel} · ${formatDateMY(booking.tarikh)} · ${booking.masaMula} – ${booking.masaTamat}`;
 
-  containerEl.append(title, detail, purpose);
+    const purpose = document.createElement('div');
+    purpose.textContent = booking.tujuan;
+
+    containerEl.append(title, detail, purpose);
+}
+
+// Renders the Admin Room Management directory with Edit and QR quick actions
+export function renderAdminRoomList({ containerEl, countEl, rooms, onEditRoom, onOpenQr }) {
+    const visibleRooms = rooms.filter((r) => !r.archived);
+    const openCount = visibleRooms.filter((r) => r.active).length;
+
+    countEl.textContent = `${visibleRooms.length} bilik (${openCount} dibuka)`;
+    containerEl.replaceChildren();
+
+    const fragment = document.createDocumentFragment();
+
+    for (const room of visibleRooms) {
+        const row = document.createElement('div');
+        row.className = 'admin-room-row';
+        if (!room.active) row.classList.add('is-inactive');
+
+        const main = document.createElement('div');
+        main.className = 'admin-room-main';
+
+        const head = document.createElement('div');
+        head.className = 'admin-room-head';
+
+        const name = document.createElement('span');
+        name.className = 'admin-room-name';
+        name.textContent = room.name;
+
+        const code = document.createElement('span');
+        code.className = 'admin-room-badge';
+        code.textContent = room.code;
+
+        const status = document.createElement('span');
+        status.className = 'admin-room-status';
+        if (!room.active) {
+            status.classList.add('is-paused');
+            status.textContent = 'Ditutup';
+        } else {
+            status.textContent = 'Aktif';
+        }
+
+        head.append(name, code, status);
+
+        const metaParts = [
+            formatRoomHours(room),
+            formatAllowedDaysMY(room.allowedDays),
+            `Kapasiti ${room.capacity}`,
+        ];
+        if (room.maxDurationMins > 0) {
+            metaParts.push(`Had ${formatDurationMY(room.maxDurationMins)}`);
+        }
+        if (room.location) {
+            metaParts.push(room.location);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'admin-room-meta';
+        meta.textContent = metaParts.join(' · ');
+
+        main.append(head, meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'admin-room-actions';
+
+        const qrBtn = document.createElement('button');
+        qrBtn.type = 'button';
+        qrBtn.className = 'btn btn-secondary btn-sm';
+        qrBtn.appendChild(createSvgIcon('qr', 14));
+        const qrLabel = document.createElement('span');
+        qrLabel.textContent = 'QR';
+        qrBtn.appendChild(qrLabel);
+        qrBtn.addEventListener('click', () => onOpenQr(room.id));
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn btn-secondary btn-sm';
+        editBtn.appendChild(createSvgIcon('edit', 14));
+        const editLabel = document.createElement('span');
+        editLabel.textContent = 'Ubah';
+        editBtn.appendChild(editLabel);
+        editBtn.addEventListener('click', () => onEditRoom(room));
+
+        actions.append(qrBtn, editBtn);
+        row.append(main, actions);
+        fragment.appendChild(row);
+    }
+
+    containerEl.appendChild(fragment);
 }
