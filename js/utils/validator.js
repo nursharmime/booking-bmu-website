@@ -7,6 +7,7 @@ import {
     formatDurationMY,
     getMaxBookingDateISO,
     getMinimumStartMinsForDate,
+    getRoomDayWindow,
     getTodayISO,
     isRoomOpenOnDate,
     timeToMinutes,
@@ -71,15 +72,17 @@ export function validateSingleField(fieldId, rawValue) {
 export function validateBookingInput(raw, room) {
     const errors = {};
 
-    const roomStart = Number.isInteger(room?.startMins) ? room.startMins : OPERATING_START_MINS;
-    const roomEnd = Number.isInteger(room?.endMins) ? room.endMins : OPERATING_END_MINS;
-    const maxDurationMins = Number.isInteger(room?.maxDurationMins) ? room.maxDurationMins : 0;
+    const tarikh = String(raw.tarikhTempahan ?? '').trim();
+    const isValidDate = DATE_REGEX.test(tarikh);
+    const dayWindow = getRoomDayWindow(room, isValidDate ? tarikh : null);
+    const roomStart = dayWindow.startMins;
+    const roomEnd = dayWindow.endMins;
+    const maxDurationMins = dayWindow.maxDurationMins;
 
     const namaCheck = validateSingleField('namaPemohon', raw.namaPemohon);
     const emailCheck = validateEmail(raw.emelPemohon);
     const jabatanCheck = validateSingleField('jabatan', raw.jabatan);
     const tujuanCheck = validateSingleField('tujuan', raw.tujuan);
-    const tarikh = String(raw.tarikhTempahan ?? '').trim();
     const masaMula = String(raw.masaMula ?? '').trim();
     const masaTamat = String(raw.masaTamat ?? '').trim();
 
@@ -93,7 +96,6 @@ export function validateBookingInput(raw, room) {
     if (!tujuanCheck.valid) errors.tujuan = tujuanCheck.message;
 
     const maxDate = getMaxBookingDateISO();
-    const isValidDate = DATE_REGEX.test(tarikh);
     if (!isValidDate) {
         errors.tarikhTempahan = 'Pilih tarikh yang sah.';
     } else if (tarikh < getTodayISO()) {
@@ -216,6 +218,41 @@ export function validateRoomInput(raw, existingRooms = [], editingRoomId = '') {
         errors.roomDaysPicker = 'Pilih sekurang-kurangnya satu hari operasi.';
     }
 
+    const daySchedules = {};
+    const rawSchedules = raw.daySchedules && typeof raw.daySchedules === 'object' ? raw.daySchedules : {};
+    const allowedSet = new Set(allowedDays);
+
+    for (const [dayKey, entry] of Object.entries(rawSchedules)) {
+        const dayNum = Number(dayKey);
+        if (!allowedSet.has(dayNum) || !entry) continue;
+
+        const ovStart = timeToMinutes(entry.startTime);
+        const ovEnd = timeToMinutes(entry.endTime);
+
+        if (
+            Number.isNaN(ovStart) ||
+            Number.isNaN(ovEnd) ||
+            ovStart < 0 ||
+            ovStart > 1380 ||
+            ovEnd < 60 ||
+            ovEnd > 1440 ||
+            ovStart % 30 !== 0 ||
+            ovEnd % 30 !== 0 ||
+            ovEnd - ovStart < 60
+        ) {
+            errors.roomDayOverridesList = 'Pastikan setiap waktu khas mempunyai tempoh sekurang-kurangnya 1 jam.';
+            break;
+        }
+
+        // Only persist overrides that actually differ from the default room window
+        if (ovStart !== startMins || ovEnd !== endMins) {
+            daySchedules[String(dayNum)] = {
+                startMins: ovStart,
+                endMins: ovEnd,
+            };
+        }
+    }
+
     let roomId = editingRoomId;
     if (!roomId) {
         const baseSlug = slugifyRoomId(code || name);
@@ -241,6 +278,7 @@ export function validateRoomInput(raw, existingRooms = [], editingRoomId = '') {
             endMins,
             maxDurationMins,
             allowedDays,
+            daySchedules,
             active,
             archived: false,
         },

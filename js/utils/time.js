@@ -43,13 +43,26 @@ export function getCurrentMinutesOfDay() {
     return now.getHours() * 60 + now.getMinutes();
 }
 
+export const MALAY_DAY_LABELS = [
+    { day: 0, short: 'Ahd', long: 'Ahad' },
+    { day: 1, short: 'Isn', long: 'Isnin' },
+    { day: 2, short: 'Sel', long: 'Selasa' },
+    { day: 3, short: 'Rab', long: 'Rabu' },
+    { day: 4, short: 'Kha', long: 'Khamis' },
+    { day: 5, short: 'Jum', long: 'Jumaat' },
+    { day: 6, short: 'Sab', long: 'Sabtu' },
+];
+
 function getRoomBounds(room) {
     const startMins = Number.isInteger(room?.startMins) ? room.startMins : OPERATING_START_MINS;
     const endMins = Number.isInteger(room?.endMins) ? room.endMins : OPERATING_END_MINS;
     const allowedDays = Array.isArray(room?.allowedDays) && room.allowedDays.length > 0
         ? room.allowedDays
         : [0, 1, 2, 3, 4, 5, 6];
-    return { startMins, endMins, allowedDays };
+    const daySchedules = room?.daySchedules && typeof room.daySchedules === 'object'
+        ? room.daySchedules
+        : {};
+    return { startMins, endMins, allowedDays, daySchedules };
 }
 
 export function getDayOfWeek(isoDate) {
@@ -64,9 +77,42 @@ export function isRoomOpenOnDate(isoDate, room) {
     return allowedDays.includes(day);
 }
 
+// Resolves effective operating hours for a specific date (applies per-day override if configured)
+export function getRoomDayWindow(room, isoDate = null) {
+    const { startMins, endMins, daySchedules } = getRoomBounds(room);
+    const maxDurationMins = Number.isInteger(room?.maxDurationMins) ? room.maxDurationMins : 0;
+
+    if (isoDate) {
+        const day = getDayOfWeek(isoDate);
+        const override = day >= 0 ? daySchedules[String(day)] : null;
+        if (
+            override &&
+            Number.isInteger(override.startMins) &&
+            Number.isInteger(override.endMins) &&
+            override.startMins < override.endMins
+        ) {
+            return {
+                startMins: override.startMins,
+                endMins: override.endMins,
+                maxDurationMins,
+                isCustomDay: true,
+                dayOfWeek: day,
+            };
+        }
+    }
+
+    return {
+        startMins,
+        endMins,
+        maxDurationMins,
+        isCustomDay: false,
+        dayOfWeek: isoDate ? getDayOfWeek(isoDate) : -1,
+    };
+}
+
 // Returns the earliest bookable start minute for a given date & room
 export function getMinimumStartMinsForDate(isoDate, room) {
-    const { startMins, endMins } = getRoomBounds(room);
+    const { startMins, endMins } = getRoomDayWindow(room, isoDate);
     const today = getTodayISO();
 
     if (!isoDate || isoDate < today || !isRoomOpenOnDate(isoDate, room)) {
@@ -83,10 +129,10 @@ export function getMinimumStartMinsForDate(isoDate, room) {
 
 // Automatically picks the earliest open date with at least one bookable 30-min slot
 export function getDefaultBookingDateISO(room) {
-    const { endMins } = getRoomBounds(room);
     const probe = new Date();
     for (let offset = 0; offset < 14; offset += 1) {
         const candidate = formatLocalISO(probe);
+        const { endMins } = getRoomDayWindow(room, candidate);
         if (getMinimumStartMinsForDate(candidate, room) < endMins) {
             return candidate;
         }
@@ -95,9 +141,33 @@ export function getDefaultBookingDateISO(room) {
     return getTodayISO();
 }
 
-export function formatRoomHours(room) {
-    const { startMins, endMins } = getRoomBounds(room);
+export function formatRoomHours(room, isoDate = null) {
+    const { startMins, endMins } = getRoomDayWindow(room, isoDate);
     return `${minutesToTime(startMins)} – ${minutesToTime(endMins)}`;
+}
+
+// Formats a concise room schedule summary including per-day overrides (e.g., "08:00 – 17:00 (Kha: 08:00 – 15:30)")
+export function formatRoomScheduleSummary(room) {
+    const { startMins, endMins, allowedDays, daySchedules } = getRoomBounds(room);
+    const baseHours = `${minutesToTime(startMins)} – ${minutesToTime(endMins)}`;
+    const daysText = formatAllowedDaysMY(allowedDays);
+
+    const overrides = allowedDays
+        .map((day) => {
+            const ov = daySchedules[String(day)];
+            if (!ov || !Number.isInteger(ov.startMins) || !Number.isInteger(ov.endMins)) return null;
+            if (ov.startMins === startMins && ov.endMins === endMins) return null;
+            return `${MALAY_DAYS_SHORT[day]}: ${minutesToTime(ov.startMins)}–${minutesToTime(ov.endMins)}`;
+        })
+        .filter(Boolean);
+
+    if (overrides.length === 0) {
+        return `${baseHours} · ${daysText}`;
+    }
+    if (overrides.length <= 2) {
+        return `${baseHours} (${overrides.join(', ')}) · ${daysText}`;
+    }
+    return `${baseHours} (${overrides.length} hari waktu khas) · ${daysText}`;
 }
 
 export function formatAllowedDaysMY(allowedDays) {

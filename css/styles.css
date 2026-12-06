@@ -2043,6 +2043,136 @@ input[type="date"].input::-webkit-date-and-time-value {
     height: 196px;
 }
 
+/* ===== PER-DAY CUSTOM SCHEDULE BADGE & ADMIN EDITOR ===== */
+.slot-custom-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fef3c7;
+    border: 1px solid #fcd34d;
+    color: #92400e;
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+
+.overrides-box {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-tint);
+    padding: 10px 12px;
+}
+
+.overrides-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--cobalt-800);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+.overrides-summary::-webkit-details-marker {
+    display: none;
+}
+
+.overrides-summary small {
+    font-weight: 500;
+    color: var(--ink-muted);
+}
+
+.overrides-count {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--bg-ice);
+    border: 1px solid var(--border);
+    color: var(--ink-secondary);
+}
+
+.overrides-count.has-custom {
+    background: #fef3c7;
+    border-color: #fcd34d;
+    color: #92400e;
+}
+
+.overrides-hint {
+    margin: 8px 0 10px;
+    font-size: 0.72rem;
+    color: var(--ink-muted);
+}
+
+.overrides-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.override-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: #ffffff;
+    flex-wrap: wrap;
+}
+
+.override-row.is-custom {
+    border-color: var(--azure-400);
+    background: #f0f9ff;
+}
+
+.override-day-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--navy-900);
+    cursor: pointer;
+    min-width: 96px;
+}
+
+.override-day-toggle input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--azure-500);
+    cursor: pointer;
+}
+
+.override-default-note {
+    font-size: 0.73rem;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.override-times {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.override-select {
+    height: 32px;
+    width: auto;
+    min-width: 86px;
+    padding: 0 8px;
+    font-size: 0.78rem;
+}
+
+.override-sep {
+    font-size: 0.75rem;
+    color: var(--ink-muted);
+}
+
 /* ===== RESPONSIVE ===== */
 @media (max-width: 960px) {
     .layout {

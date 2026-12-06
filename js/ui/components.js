@@ -4,6 +4,9 @@ import {
     OPERATING_START_MINS,
     OPERATING_END_MINS,
     SLOT_STEP_MINS,
+    MALAY_DAY_LABELS,
+    formatRoomScheduleSummary,
+    getRoomDayWindow,
     formatAllowedDaysMY,
     formatDateLongMY,
     formatDateMY,
@@ -22,16 +25,15 @@ import {
     timeToMinutes,
 } from '../utils/time.js';
 
-function getRoomWindow(room) {
-    const startMins = Number.isInteger(room?.startMins) ? room.startMins : OPERATING_START_MINS;
-    const endMins = Number.isInteger(room?.endMins) ? room.endMins : OPERATING_END_MINS;
-    const maxDurationMins = Number.isInteger(room?.maxDurationMins) ? room.maxDurationMins : 0;
-    return { startMins, endMins, maxDurationMins };
+function getRoomWindow(room, isoDate = null) {
+    return getRoomDayWindow(room, isoDate);
 }
 
-// Populates booking start/end selects bounded by the active room's operating hours
-export function populateTimeSelects(startSelect, endSelect, room) {
-    const { startMins, endMins } = getRoomWindow(room);
+// Populates booking start/end selects bounded by the active room & chosen date's hours
+export function populateTimeSelects(startSelect, endSelect, room, isoDate = null) {
+    const prevStart = startSelect.value;
+    const prevEnd = endSelect.value;
+    const { startMins, endMins } = getRoomWindow(room, isoDate);
     const startOptions = generateTimeOptions(startMins, endMins - SLOT_STEP_MINS);
     const endOptions = generateTimeOptions(startMins + SLOT_STEP_MINS, endMins);
 
@@ -49,6 +51,13 @@ export function populateTimeSelects(startSelect, endSelect, room) {
         el.value = opt.value;
         el.textContent = opt.value;
         endSelect.appendChild(el);
+    }
+
+    if (prevStart && startOptions.some((o) => o.value === prevStart)) {
+        startSelect.value = prevStart;
+    }
+    if (prevEnd && endOptions.some((o) => o.value === prevEnd)) {
+        endSelect.value = prevEnd;
     }
 }
 
@@ -74,7 +83,7 @@ export function populateRoomEditorTimeSelects(startSelect, endSelect) {
     }
 }
 
-// Disables elapsed slots or unavailable days and returns availability status reason
+// Re-bounds and disables elapsed slots for the chosen date (handles per-day custom hours)
 export function syncTimeSelectsForDate(startSelect, endSelect, selectedDate, room) {
     if (room && (!room.active || room.archived)) {
         startSelect.disabled = true;
@@ -88,7 +97,9 @@ export function syncTimeSelectsForDate(startSelect, endSelect, selectedDate, roo
         return { bookable: false, reason: 'closed_day' };
     }
 
-    const { startMins: roomStart, endMins: roomEnd } = getRoomWindow(room);
+    populateTimeSelects(startSelect, endSelect, room, selectedDate);
+
+    const { startMins: roomStart, endMins: roomEnd } = getRoomWindow(room, selectedDate);
     const minStartMins = getMinimumStartMinsForDate(selectedDate, room);
     if (minStartMins >= roomEnd) {
         startSelect.disabled = true;
@@ -124,13 +135,13 @@ export function syncTimeSelectsForDate(startSelect, endSelect, selectedDate, roo
                 : firstValidStart;
     }
 
-    syncEndTimeOptions(startSelect, endSelect, room);
+    syncEndTimeOptions(startSelect, endSelect, room, null, selectedDate);
     return { bookable: true, reason: null };
 }
 
-// Enforces end > start and caps end options to the room's max duration (Poka-Yoke)
-export function syncEndTimeOptions(startSelect, endSelect, room, preferredEnd = null) {
-    const { endMins: roomEnd, maxDurationMins } = getRoomWindow(room);
+// Enforces end > start and caps end options to the room's date-specific window & max duration
+export function syncEndTimeOptions(startSelect, endSelect, room, preferredEnd = null, isoDate = null) {
+    const { endMins: roomEnd, maxDurationMins } = getRoomWindow(room, isoDate);
     const startMins = timeToMinutes(startSelect.value);
     const maxAllowedEnd =
         !Number.isNaN(startMins) && maxDurationMins > 0
@@ -172,7 +183,7 @@ export function getRoomLiveStatus(room, allBookings) {
         return { state: 'closed', reason: 'closed_day', current: null, next: null };
     }
 
-    const { startMins, endMins } = getRoomWindow(room);
+    const { startMins, endMins } = getRoomWindow(room, todayISO);
     const nowMins = getCurrentMinutesOfDay();
     if (nowMins < startMins || nowMins >= endMins) {
         return { state: 'closed', reason: 'after_hours', current: null, next: null };
@@ -242,7 +253,7 @@ export function renderRoomSwitcher({
 
 // Shimmer skeleton for the dynamic-hours slot grid during initial Firestore load
 export function renderSlotTimelineSkeleton(gridEl, dateLabelEl, summaryEl, selectedDate, room) {
-    const { startMins, endMins } = getRoomWindow(room);
+    const { startMins, endMins } = getRoomWindow(room, selectedDate);
     const firstHour = Math.floor(startMins / 60) * 60;
     const lastHour = Math.ceil(endMins / 60) * 60;
     const totalHours = Math.max(1, (lastHour - firstHour) / 60);
@@ -304,7 +315,7 @@ export function renderBookingListSkeleton(containerEl) {
 export function renderRoomStatus({ indicatorEl, primaryEl, secondaryEl, hoursTagEl, room, bookings, isLoading }) {
     if (hoursTagEl && room) {
         const limitText = room.maxDurationMins > 0 ? ` · Had ${formatDurationMY(room.maxDurationMins)}` : '';
-        hoursTagEl.textContent = `${formatRoomHours(room)} · ${formatAllowedDaysMY(room.allowedDays)}${limitText}`;
+        hoursTagEl.textContent = `${formatRoomScheduleSummary(room)}${limitText}`;
     }
 
     if (isLoading) {
@@ -360,7 +371,7 @@ export function renderSlotTimeline({
     closedReason,
     onSlotPick,
 }) {
-    const { startMins: roomStart, endMins: roomEnd } = getRoomWindow(room);
+    const { startMins: roomStart, endMins: roomEnd } = getRoomWindow(room, selectedDate);
     const firstHour = Math.floor(roomStart / 60) * 60;
     const lastHour = Math.ceil(roomEnd / 60) * 60;
     const totalHours = Math.max(1, (lastHour - firstHour) / 60);
@@ -748,8 +759,7 @@ export function renderAdminRoomList({ containerEl, countEl, rooms, onEditRoom, o
         head.append(name, code, status);
 
         const metaParts = [
-            formatRoomHours(room),
-            formatAllowedDaysMY(room.allowedDays),
+            formatRoomScheduleSummary(room),
             `Kapasiti ${room.capacity}`,
         ];
         if (room.maxDurationMins > 0) {
@@ -788,6 +798,126 @@ export function renderAdminRoomList({ containerEl, countEl, rooms, onEditRoom, o
 
         actions.append(qrBtn, editBtn);
         row.append(main, actions);
+        fragment.appendChild(row);
+    }
+
+    containerEl.appendChild(fragment);
+}
+
+// Renders per-day custom operating hour rows inside the Admin Room Editor modal
+export function renderRoomDayOverridesEditor({
+    containerEl,
+    countBadgeEl,
+    allowedDays,
+    defaultStartStr,
+    defaultEndStr,
+    draftOverrides,
+    onToggleDay,
+    onChangeTime,
+}) {
+    containerEl.replaceChildren();
+    const sortedDays = [...allowedDays].sort((a, b) => a - b);
+
+    if (sortedDays.length === 0) {
+        countBadgeEl.textContent = 'Tiada hari dipilih';
+        countBadgeEl.classList.remove('has-custom');
+        const note = document.createElement('p');
+        note.className = 'override-default-note';
+        note.textContent = 'Pilih sekurang-kurangnya satu hari operasi di atas.';
+        containerEl.appendChild(note);
+        return;
+    }
+
+    const activeCustomCount = sortedDays.filter((d) => Boolean(draftOverrides[String(d)])).length;
+    countBadgeEl.textContent = activeCustomCount > 0 ? `${activeCustomCount} hari khas` : 'Sama setiap hari';
+    countBadgeEl.classList.toggle('has-custom', activeCustomCount > 0);
+
+    const openOptions = generateTimeOptions(0, 1380);
+    const closeOptions = generateTimeOptions(60, 1440);
+    const fragment = document.createDocumentFragment();
+
+    for (const dayNum of sortedDays) {
+        const dayKey = String(dayNum);
+        const dayMeta = MALAY_DAY_LABELS.find((d) => d.day === dayNum);
+        const customEntry = draftOverrides[dayKey] || null;
+        const isCustom = Boolean(customEntry);
+
+        const row = document.createElement('div');
+        row.className = 'override-row';
+        if (isCustom) row.classList.add('is-custom');
+
+        const toggleLabel = document.createElement('label');
+        toggleLabel.className = 'override-day-toggle';
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = isCustom;
+        checkbox.setAttribute('aria-label', `Tetapkan waktu khas untuk ${dayMeta?.long || dayKey}`);
+        checkbox.addEventListener('change', () => onToggleDay(dayKey, checkbox.checked));
+
+        const dayText = document.createElement('span');
+        dayText.textContent = dayMeta?.long || dayKey;
+
+        toggleLabel.append(checkbox, dayText);
+        row.appendChild(toggleLabel);
+
+        if (!isCustom) {
+            const note = document.createElement('span');
+            note.className = 'override-default-note';
+            note.textContent = `Ikut asal (${defaultStartStr} – ${defaultEndStr})`;
+            row.appendChild(note);
+        } else {
+            const timesWrap = document.createElement('div');
+            timesWrap.className = 'override-times';
+
+            const startSel = document.createElement('select');
+            startSel.className = 'input select override-select';
+            startSel.setAttribute('aria-label', `Waktu buka ${dayMeta?.long || dayKey}`);
+            for (const opt of openOptions) {
+                const el = document.createElement('option');
+                el.value = opt.value;
+                el.textContent = opt.value;
+                startSel.appendChild(el);
+            }
+            startSel.value = customEntry.startTime;
+
+            const sep = document.createElement('span');
+            sep.className = 'override-sep';
+            sep.textContent = '–';
+
+            const endSel = document.createElement('select');
+            endSel.className = 'input select override-select';
+            endSel.setAttribute('aria-label', `Waktu tutup ${dayMeta?.long || dayKey}`);
+            const chosenStartMins = timeToMinutes(customEntry.startTime);
+            for (const opt of closeOptions) {
+                const el = document.createElement('option');
+                el.value = opt.value;
+                el.textContent = opt.value;
+                const invalid = !Number.isNaN(chosenStartMins) && opt.mins < chosenStartMins + 60;
+                el.disabled = invalid;
+                el.hidden = invalid;
+                endSel.appendChild(el);
+            }
+            endSel.value = customEntry.endTime;
+
+            startSel.addEventListener('change', () => {
+                const nextStartMins = timeToMinutes(startSel.value);
+                const currEndMins = timeToMinutes(endSel.value);
+                const safeEnd =
+                    !Number.isNaN(nextStartMins) && (Number.isNaN(currEndMins) || currEndMins < nextStartMins + 60)
+                        ? minutesToTime(Math.min(nextStartMins + 60, 1440))
+                        : endSel.value;
+                onChangeTime(dayKey, startSel.value, safeEnd);
+            });
+
+            endSel.addEventListener('change', () => {
+                onChangeTime(dayKey, startSel.value, endSel.value);
+            });
+
+            timesWrap.append(startSel, sep, endSel);
+            row.appendChild(timesWrap);
+        }
+
         fragment.appendChild(row);
     }
 

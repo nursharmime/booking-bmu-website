@@ -40,6 +40,7 @@ export const DEFAULT_BMU_ROOM = Object.freeze({
     endMins: OPERATING_END_MINS,
     maxDurationMins: 0,
     allowedDays: [0, 1, 2, 3, 4, 5, 6],
+    daySchedules: {},
     active: true,
     archived: false,
     isDefaultFallback: true,
@@ -104,6 +105,8 @@ function normalizeRoomDoc(id, data) {
             Array.isArray(data.allowedDays) && data.allowedDays.length > 0
                 ? data.allowedDays
                 : [0, 1, 2, 3, 4, 5, 6],
+        daySchedules:
+            data.daySchedules && typeof data.daySchedules === 'object' ? data.daySchedules : {},
         active: data.active !== false,
         archived: data.archived === true,
         isDefaultFallback: false,
@@ -222,6 +225,7 @@ export async function saveRoomAsAdmin(roomPayload, adminPinHash) {
                 endMins: roomPayload.endMins,
                 maxDurationMins: roomPayload.maxDurationMins,
                 allowedDays: roomPayload.allowedDays,
+                daySchedules: roomPayload.daySchedules || {},
                 active: roomPayload.active,
                 archived: false,
                 lastProofId: proofRef.id,
@@ -276,6 +280,10 @@ export async function archiveRoomAsAdmin(room, adminPinHash) {
                     Array.isArray(baseData.allowedDays) && baseData.allowedDays.length > 0
                         ? baseData.allowedDays
                         : [0, 1, 2, 3, 4, 5, 6],
+                daySchedules:
+                    baseData.daySchedules && typeof baseData.daySchedules === 'object'
+                        ? baseData.daySchedules
+                        : {},
                 active: false,
                 archived: true,
                 lastProofId: proofRef.id,

@@ -26,6 +26,8 @@ import {
     formatAllowedDaysMY,
     formatDateMY,
     formatRoomHours,
+    formatRoomScheduleSummary,
+    getRoomDayWindow,
     getDefaultBookingDateISO,
     getMaxBookingDateISO,
     getMinimumStartMinsForDate,
@@ -46,6 +48,7 @@ import {
     populateRoomEditorTimeSelects,
     populateTimeSelects,
     renderAdminRoomList,
+    renderRoomDayOverridesEditor,
     renderBookingList,
     renderBookingListSkeleton,
     renderBookingPreview,
@@ -87,6 +90,7 @@ const ROOM_FORM_FIELD_IDS = [
     'roomEndSelect',
     'roomMaxDurationSelect',
     'roomDaysPicker',
+    'roomDayOverridesList',
 ];
 
 const TEXT_FIELD_IDS = ['namaPemohon', 'emelPemohon', 'jabatan', 'tujuan'];
@@ -168,6 +172,7 @@ const state = {
     isVerifyingAdmin: false,
     isSavingRoom: false,
     editingRoomId: '',
+    draftDaySchedules: {},
     // Admin PIN hash lives strictly in JS memory (never persisted to storage)
     adminPinHash: null,
     adminIdleTimerId: null,
@@ -195,6 +200,7 @@ const dom = {
     durationBtns: document.querySelectorAll('[data-duration]'),
     slotTimelineDateLabel: document.getElementById('slotTimelineDateLabel'),
     slotSelectedPill: document.getElementById('slotSelectedPill'),
+    slotCustomDayBadge: document.getElementById('slotCustomDayBadge'),
     slotTimelineGrid: document.getElementById('slotTimelineGrid'),
     slotTimelineSummary: document.getElementById('slotTimelineSummary'),
     bookingPreview: document.getElementById('bookingPreview'),
@@ -267,6 +273,9 @@ const dom = {
     roomDaysPicker: document.getElementById('roomDaysPicker'),
     dayToggleBtns: document.querySelectorAll('#roomDaysPicker .day-toggle'),
     dayPresetBtns: document.querySelectorAll('[data-day-preset]'),
+    roomOverridesDetails: document.getElementById('roomOverridesDetails'),
+    roomOverridesCount: document.getElementById('roomOverridesCount'),
+    roomDayOverridesList: document.getElementById('roomDayOverridesList'),
     roomActiveCheckbox: document.getElementById('roomActiveCheckbox'),
     archiveRoomBtn: document.getElementById('archiveRoomBtn'),
     cancelRoomEditBtn: document.getElementById('cancelRoomEditBtn'),
@@ -388,13 +397,11 @@ function selectRoom(roomId, { syncUrl = true, announce = false } = {}) {
         updateUrlRoomParam(target.id);
     }
 
-    populateTimeSelects(dom.masaMula, dom.masaTamat, target);
-
-    // Move date forward automatically if current date is not bookable in the new room
-    const roomEnd = target.endMins ?? OPERATING_END_MINS;
+    const { endMins: roomEnd } = getRoomDayWindow(target, dom.tarikh.value);
     if (getMinimumStartMinsForDate(dom.tarikh.value, target) >= roomEnd) {
         dom.tarikh.value = getDefaultBookingDateISO(target);
     }
+    populateTimeSelects(dom.masaMula, dom.masaTamat, target, dom.tarikh.value);
 
     updateRoomHeadings();
     updateRoomSwitcherView();
@@ -415,12 +422,13 @@ function updateTujuanCounter() {
 
 function updateQuickDatePills() {
     const room = getSelectedRoom();
-    const roomEnd = room.endMins ?? OPERATING_END_MINS;
     const todayISO = getTodayISO();
     const tomorrowISO = getTomorrowISO();
+    const todayEnd = getRoomDayWindow(room, todayISO).endMins;
+    const tomorrowEnd = getRoomDayWindow(room, tomorrowISO).endMins;
 
-    const todayClosed = !room.active || getMinimumStartMinsForDate(todayISO, room) >= roomEnd;
-    const tomorrowClosed = !room.active || getMinimumStartMinsForDate(tomorrowISO, room) >= roomEnd;
+    const todayClosed = !room.active || getMinimumStartMinsForDate(todayISO, room) >= todayEnd;
+    const tomorrowClosed = !room.active || getMinimumStartMinsForDate(tomorrowISO, room) >= tomorrowEnd;
 
     dom.quickDateBtns.forEach((btn) => {
         const target = btn.dataset.quickDate;
@@ -436,8 +444,7 @@ function updateQuickDatePills() {
 
 function updateDurationPills() {
     const room = getSelectedRoom();
-    const roomEnd = room.endMins ?? OPERATING_END_MINS;
-    const maxDur = room.maxDurationMins || 0;
+    const { endMins: roomEnd, maxDurationMins: maxDur } = getRoomDayWindow(room, dom.tarikh.value);
     const startMins = timeToMinutes(dom.masaMula.value);
     const endMins = timeToMinutes(dom.masaTamat.value);
     const currentDuration = !Number.isNaN(startMins) && !Number.isNaN(endMins)
@@ -513,9 +520,8 @@ function updateScheduleView({ scrollToHighlighted = false } = {}) {
 // Handles clicking a free 30-minute block on the visual slot grid
 function handleSlotPick(slotStartMins) {
     const room = getSelectedRoom();
-    const roomEnd = room.endMins ?? OPERATING_END_MINS;
-    const maxDur = room.maxDurationMins || 0;
     const selectedDate = dom.tarikh.value;
+    const { endMins: roomEnd, maxDurationMins: maxDur } = getRoomDayWindow(room, selectedDate);
 
     const currentStart = timeToMinutes(dom.masaMula.value);
     const currentEnd = timeToMinutes(dom.masaTamat.value);
@@ -537,7 +543,7 @@ function handleSlotPick(slotStartMins) {
     const safeEnd = Math.max(slotStartMins + SLOT_STEP_MINS, targetEnd);
 
     dom.masaMula.value = minutesToTime(slotStartMins);
-    syncEndTimeOptions(dom.masaMula, dom.masaTamat, room, minutesToTime(safeEnd));
+    syncEndTimeOptions(dom.masaMula, dom.masaTamat, room, minutesToTime(safeEnd), selectedDate);
     setFieldError('masaMula', '');
     setFieldError('masaTamat', '');
     updateAvailabilityAndClash();
@@ -590,6 +596,15 @@ function updateAvailabilityAndClash() {
         dom.slotSelectedPill.hidden = !showRange;
         if (showRange) {
             dom.slotSelectedPill.textContent = `${dom.masaMula.value} – ${dom.masaTamat.value}`;
+        }
+    }
+
+    if (dom.slotCustomDayBadge) {
+        const dayWin = getRoomDayWindow(room, selectedDate);
+        const showCustom = !state.closedReason && dayWin.isCustomDay;
+        dom.slotCustomDayBadge.hidden = !showCustom;
+        if (showCustom) {
+            dom.slotCustomDayBadge.textContent = `Waktu Khas · ${formatRoomHours(room, selectedDate)}`;
         }
     }
 
@@ -815,6 +830,34 @@ function syncRoomEditorEndOptions(preferredEnd = null) {
     }
 }
 
+function renderRoomOverridesView() {
+    renderRoomDayOverridesEditor({
+        containerEl: dom.roomDayOverridesList,
+        countBadgeEl: dom.roomOverridesCount,
+        allowedDays: getSelectedRoomDays(),
+        defaultStartStr: dom.roomStartSelect.value || '08:00',
+        defaultEndStr: dom.roomEndSelect.value || '19:00',
+        draftOverrides: state.draftDaySchedules,
+        onToggleDay: (dayKey, enabled) => {
+            if (enabled) {
+                state.draftDaySchedules[dayKey] = {
+                    startTime: dom.roomStartSelect.value || '08:00',
+                    endTime: dom.roomEndSelect.value || '19:00',
+                };
+            } else {
+                delete state.draftDaySchedules[dayKey];
+            }
+            setFieldError('roomDayOverridesList', '');
+            renderRoomOverridesView();
+        },
+        onChangeTime: (dayKey, startTime, endTime) => {
+            state.draftDaySchedules[dayKey] = { startTime, endTime };
+            setFieldError('roomDayOverridesList', '');
+            renderRoomOverridesView();
+        },
+    });
+}
+
 function showRoomListView() {
     state.editingRoomId = '';
     dom.roomManagerTitle.textContent = 'Pengurusan Bilik & Ruang';
@@ -854,6 +897,19 @@ function showRoomEditorView(room = null) {
     syncRoomEditorEndOptions(isEdit ? minutesToTime(room.endMins) : '19:00');
     dom.roomMaxDurationSelect.value = isEdit ? String(room.maxDurationMins || 0) : '0';
     setRoomDaysSelection(isEdit ? room.allowedDays : DAY_PRESETS.all);
+    state.draftDaySchedules = {};
+    if (isEdit && room.daySchedules && typeof room.daySchedules === 'object') {
+        for (const [dayKey, ov] of Object.entries(room.daySchedules)) {
+            if (ov && Number.isInteger(ov.startMins) && Number.isInteger(ov.endMins)) {
+                state.draftDaySchedules[dayKey] = {
+                    startTime: minutesToTime(ov.startMins),
+                    endTime: minutesToTime(ov.endMins),
+                };
+            }
+        }
+    }
+    dom.roomOverridesDetails.open = Object.keys(state.draftDaySchedules).length > 0;
+    renderRoomOverridesView();
     dom.roomActiveCheckbox.checked = isEdit ? room.active !== false : true;
 
     // Prevent archiving the last remaining room or the core BMU default room
@@ -894,6 +950,7 @@ async function handleRoomEditorSubmit(event) {
             endTime: dom.roomEndSelect.value,
             maxDurationMins: dom.roomMaxDurationSelect.value,
             allowedDays: getSelectedRoomDays(),
+            daySchedules: state.draftDaySchedules,
             active: dom.roomActiveCheckbox.checked,
         },
         state.rooms,
@@ -905,6 +962,7 @@ async function handleRoomEditorSubmit(event) {
         for (const id of invalidIds) {
             setFieldError(id, check.errors[id], { shake: true });
         }
+        if (check.errors.roomDayOverridesList) dom.roomOverridesDetails.open = true;
         document.getElementById(invalidIds[0])?.focus();
         return;
     }
@@ -989,7 +1047,7 @@ async function renderQrPreviewForRoom(roomId) {
 
     dom.qrPreviewCode.textContent = room.code;
     dom.qrPreviewName.textContent = room.name;
-    dom.qrPreviewMeta.textContent = `${formatRoomHours(room)} · ${formatAllowedDaysMY(room.allowedDays)}`;
+    dom.qrPreviewMeta.textContent = formatRoomScheduleSummary(room);
     dom.qrUrlOutput.value = targetUrl;
     dom.qrLocalhostNotice.hidden = !isLocalhostUrl(targetUrl);
 
@@ -1302,7 +1360,7 @@ function bindEvents() {
 
     dom.masaMula.addEventListener('change', () => {
         setFieldError('masaMula', '');
-        syncEndTimeOptions(dom.masaMula, dom.masaTamat, getSelectedRoom());
+        syncEndTimeOptions(dom.masaMula, dom.masaTamat, getSelectedRoom(), null, dom.tarikh.value);
         updateAvailabilityAndClash();
     });
 
@@ -1314,12 +1372,12 @@ function bindEvents() {
     dom.durationBtns.forEach((btn) => {
         btn.addEventListener('click', () => {
             const room = getSelectedRoom();
-            const roomEnd = room.endMins ?? OPERATING_END_MINS;
+            const { endMins: roomEnd } = getRoomDayWindow(room, dom.tarikh.value);
             const durationMins = Number(btn.dataset.duration);
             const startMins = timeToMinutes(dom.masaMula.value);
             if (Number.isNaN(startMins)) return;
             const targetEnd = Math.min(startMins + durationMins, roomEnd);
-            syncEndTimeOptions(dom.masaMula, dom.masaTamat, room, minutesToTime(targetEnd));
+            syncEndTimeOptions(dom.masaMula, dom.masaTamat, room, minutesToTime(targetEnd), dom.tarikh.value);
             setFieldError('masaTamat', '');
             updateAvailabilityAndClash();
         });
@@ -1406,6 +1464,12 @@ function bindEvents() {
     dom.roomStartSelect.addEventListener('change', () => {
         setFieldError('roomStartSelect', '');
         syncRoomEditorEndOptions();
+        renderRoomOverridesView();
+    });
+
+    dom.roomEndSelect.addEventListener('change', () => {
+        setFieldError('roomEndSelect', '');
+        renderRoomOverridesView();
     });
 
     dom.dayToggleBtns.forEach((btn) => {
@@ -1414,6 +1478,7 @@ function bindEvents() {
             btn.classList.toggle('is-on', next);
             btn.setAttribute('aria-pressed', String(next));
             setFieldError('roomDaysPicker', '');
+            renderRoomOverridesView();
         });
     });
 
@@ -1423,6 +1488,7 @@ function bindEvents() {
             if (preset) {
                 setRoomDaysSelection(preset);
                 setFieldError('roomDaysPicker', '');
+                renderRoomOverridesView();
             }
         });
     });
@@ -1555,11 +1621,11 @@ function handleRoomsSnapshot(rooms) {
     }
 
     const activeRoom = getSelectedRoom();
-    populateTimeSelects(dom.masaMula, dom.masaTamat, activeRoom);
-
-    if (getMinimumStartMinsForDate(dom.tarikh.value, activeRoom) >= activeRoom.endMins) {
+    const activeEnd = getRoomDayWindow(activeRoom, dom.tarikh.value).endMins;
+    if (getMinimumStartMinsForDate(dom.tarikh.value, activeRoom) >= activeEnd) {
         dom.tarikh.value = getDefaultBookingDateISO(activeRoom);
     }
+    populateTimeSelects(dom.masaMula, dom.masaTamat, activeRoom, dom.tarikh.value);
 
     updateRoomHeadings();
     updateRoomSwitcherView();

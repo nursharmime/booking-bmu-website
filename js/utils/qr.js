@@ -1,5 +1,5 @@
 // Zero-innerHTML QR SVG builder and print-ready corporate door poster PNG generator
-import { formatAllowedDaysMY, formatRoomHours } from './time.js';
+import { formatRoomScheduleSummary } from './time.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const UQR_CDN_URL = 'https://cdn.jsdelivr.net/npm/uqr@0.1.2/+esm';
@@ -256,7 +256,7 @@ export async function downloadQrPosterPng(room, targetUrl) {
     ctx.fillText('Semak jadual masa nyata & tempah slot terus dari telefon anda', W / 2, 1118);
 
     // Operating schedule pill
-    const scheduleText = `Operasi: ${formatRoomHours(room)}  ·  ${formatAllowedDaysMY(room.allowedDays)}`;
+    const scheduleText = `Operasi: ${formatRoomScheduleSummary(room)}`;
     ctx.font = '600 23px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     const pillW = Math.min(W - 180, ctx.measureText(scheduleText).width + 64);
     drawRoundedRect(ctx, (W - pillW) / 2, 1168, pillW, 56, 28);
