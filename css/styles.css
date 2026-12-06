@@ -1,36 +1,36 @@
 :root {
-  /* Multi-Tone Corporate Blue Palette */
-  --navy-950: #061830;
-  --navy-900: #0a244a;
-  --navy-800: #123c78;
+  /* Baby Blue + Corporate Ocean Cerulean Palette */
+  --navy-950: #06213a;
+  --navy-900: #0a3154;
+  --navy-800: #11497a;
 
-  --cobalt-800: #0f3575;
-  --cobalt-700: #174aa0;
-  --cobalt-600: #1d58bd;
+  --cobalt-800: #0e4a82;
+  --cobalt-700: #1462a8;
+  --cobalt-600: #1b79c9;
 
-  --azure-500: #2563eb;
-  --azure-400: #3b82f6;
-  --sky-600: #0284c7;
-  --sky-400: #38bdf8;
+  --azure-500: #0284c7;
+  --azure-400: #38bdf8;
+  --sky-600: #0369a1;
+  --sky-400: #7dd3fc;
   --sky-100: #e0f2fe;
   --sky-200: #bae6fd;
 
-  --bg-canvas: #dce8f8;
+  --bg-canvas: #c4e4fc;
   --bg-surface: #ffffff;
-  --bg-ice: #edf4ff;
-  --bg-powder: #e2eeff;
-  --bg-tint: #f4f8ff;
+  --bg-ice: #e8f5fe;
+  --bg-powder: #d6eefc;
+  --bg-tint: #f2f9ff;
 
-  --border: #c6daf3;
-  --border-strong: #9fbce3;
+  --border: #b3daf7;
+  --border-strong: #8ec5ee;
 
-  --ink-primary: #0b1f3a;
-  --ink-secondary: #344e73;
-  --ink-muted: #567299;
+  --ink-primary: #0a2540;
+  --ink-secondary: #2f5173;
+  --ink-muted: #527394;
 
-  --primary-ring: rgba(37, 99, 235, 0.2);
+  --primary-ring: rgba(2, 132, 199, 0.22);
 
-  /* Semantic Status Colors (Distinct from Corporate Blue) */
+  /* Semantic Status Colors (Preserved for clear visual distinction) */
   --danger: #dc2626;
   --danger-hover: #b91c1c;
   --danger-soft: #fef2f2;
@@ -46,10 +46,10 @@
   --radius-md: 10px;
   --radius-lg: 14px;
 
-  --shadow-xs: 0 1px 2px rgba(10, 36, 74, 0.06);
-  --shadow-sm: 0 6px 18px rgba(15, 53, 117, 0.09);
-  --shadow-md: 0 12px 28px rgba(10, 36, 74, 0.14);
-  --shadow-lg: 0 24px 52px rgba(6, 24, 48, 0.28);
+  --shadow-xs: 0 1px 2px rgba(10, 49, 84, 0.06);
+  --shadow-sm: 0 6px 20px rgba(14, 74, 130, 0.11);
+  --shadow-md: 0 12px 28px rgba(10, 49, 84, 0.16);
+  --shadow-lg: 0 24px 52px rgba(6, 33, 58, 0.28);
 }
 
 *, *::before, *::after {
@@ -62,8 +62,8 @@ body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   background-color: var(--bg-canvas);
   background-image:
-    radial-gradient(ellipse 85% 40% at 50% 0%, rgba(37, 99, 235, 0.16) 0%, transparent 70%),
-    linear-gradient(180deg, #d7e5f8 0%, #e7f0fc 45%, #d9e7f8 100%);
+    radial-gradient(ellipse 90% 42% at 50% 0%, rgba(255, 255, 255, 0.55) 0%, transparent 65%),
+    linear-gradient(180deg, #b8dffb 0%, #cde9fd 48%, #bce2fc 100%);
   color: var(--ink-primary);
   line-height: 1.5;
   overflow-x: clip;
@@ -137,7 +137,7 @@ body {
 .brand-sub {
   margin: 0;
   font-size: 0.75rem;
-  color: #93c5fd;
+  color: #bae6fd;
 }
 
 /* Non-interactive telemetry indicator */
@@ -185,8 +185,8 @@ body {
   height: 32px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(147, 197, 253, 0.35);
-  background: rgba(37, 99, 235, 0.22);
+  border: 1px solid rgba(186, 230, 253, 0.42);
+  background: rgba(56, 189, 248, 0.18);
   color: #ffffff;
   font-family: inherit;
   font-size: 0.76rem;
@@ -196,8 +196,8 @@ body {
 }
 
 .btn-chip:hover {
-  background: rgba(59, 130, 246, 0.38);
-  border-color: rgba(186, 230, 253, 0.6);
+  background: rgba(56, 189, 248, 0.32);
+  border-color: rgba(224, 242, 254, 0.68);
 }
 
 .btn-chip:active {
@@ -228,7 +228,7 @@ body {
 
 /* ===== ADMIN BANNER ===== */
 .admin-banner {
-  background: linear-gradient(90deg, var(--navy-950) 0%, #0d2b57 100%);
+  background: linear-gradient(90deg, var(--navy-950) 0%, #0c3c68 100%);
   border-bottom: 2px solid var(--sky-400);
   color: #ffffff;
 }
@@ -261,7 +261,7 @@ body {
 
 /* ===== ICE-BLUE LIVE ROOM OCCUPANCY STRIP ===== */
 .room-status-strip {
-  background: linear-gradient(90deg, #ebf3ff 0%, #f3f8ff 50%, #e6f1ff 100%);
+  background: linear-gradient(90deg, #e3f3fe 0%, #f0f9ff 50%, #dff1fe 100%);
   border-bottom: 1px solid var(--border);
 }
 
@@ -399,7 +399,7 @@ body {
 .card-subtitle {
   margin: 2px 0 0;
   font-size: 0.75rem;
-  color: #bfdbfe;
+  color: #d6f0ff;
 }
 
 .count-tag {
@@ -486,7 +486,7 @@ body {
 }
 
 .quick-pill:hover:not(:disabled) {
-  background: #d5e6ff;
+  background: #cdeafd;
   border-color: var(--azure-400);
   color: var(--cobalt-800);
 }
@@ -522,7 +522,7 @@ body {
   padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: #fbfdff;
+  background: #fafdff;
   color: var(--ink-primary);
   font-family: inherit;
   font-size: 0.875rem;
@@ -563,12 +563,12 @@ input[type="date"].input::-webkit-date-and-time-value {
 }
 
 .input::placeholder {
-  color: #849ec2;
+  color: #7c9ec0;
   text-transform: none;
 }
 
 .input:hover:not(:disabled):not(:focus) {
-  border-color: #6b97d4;
+  border-color: #5ba4de;
   background: #ffffff;
 }
 
@@ -632,8 +632,8 @@ input[type="date"].input::-webkit-date-and-time-value {
 
 /* ===== POWDER-BLUE INTERACTIVE SLOT PICKER ===== */
 .availability-box {
-  background: linear-gradient(180deg, var(--bg-ice) 0%, #e6f0fe 100%);
-  border: 1px solid #bcd4f5;
+  background: linear-gradient(180deg, var(--bg-ice) 0%, #daf0fe 100%);
+  border: 1px solid #a9d5f6;
   border-radius: var(--radius-md);
   padding: 13px;
 }
@@ -698,7 +698,7 @@ input[type="date"].input::-webkit-date-and-time-value {
   );
   border: 1px solid #f87171;
 }
-.swatch-past { background: #c9d9ef; border: 1px solid #adc5e4; }
+.swatch-past { background: #c5e0f4; border: 1px solid #9ec7e6; }
 
 .timeline-grid {
   display: grid;
@@ -740,7 +740,7 @@ input[type="date"].input::-webkit-date-and-time-value {
 
 .slot-btn.is-free:hover {
   border-color: var(--azure-500);
-  background: #dbeafe;
+  background: #d5effe;
   transform: translateY(-1px);
 }
 
@@ -749,9 +749,9 @@ input[type="date"].input::-webkit-date-and-time-value {
 }
 
 .slot-btn.is-selected {
-  background: linear-gradient(180deg, var(--azure-400) 0%, var(--azure-500) 100%);
+  background: linear-gradient(180deg, #22a8e8 0%, var(--azure-500) 100%);
   border-color: var(--cobalt-700);
-  box-shadow: 0 2px 5px rgba(37, 99, 235, 0.35);
+  box-shadow: 0 2px 5px rgba(2, 132, 199, 0.32);
 }
 
 .slot-btn.is-selected:hover {
@@ -778,8 +778,8 @@ input[type="date"].input::-webkit-date-and-time-value {
 }
 
 .slot-btn.is-past {
-  background: #cddcef;
-  border-color: #b2c8e4;
+  background: #c5e0f4;
+  border-color: #9ec7e6;
   cursor: not-allowed;
 }
 
@@ -853,14 +853,14 @@ input[type="date"].input::-webkit-date-and-time-value {
 .btn-full { width: 100%; }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--azure-500) 0%, var(--cobalt-700) 60%, var(--cobalt-800) 100%);
+  background: linear-gradient(135deg, #0ea5e9 0%, var(--azure-500) 45%, var(--cobalt-800) 100%);
   color: #ffffff;
-  box-shadow: 0 3px 10px rgba(23, 74, 160, 0.32);
+  box-shadow: 0 3px 10px rgba(14, 74, 130, 0.3);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #1d4ed8 0%, var(--cobalt-800) 100%);
-  box-shadow: 0 5px 14px rgba(15, 53, 117, 0.38);
+  background: linear-gradient(135deg, var(--azure-500) 0%, var(--cobalt-800) 100%);
+  box-shadow: 0 5px 14px rgba(14, 74, 130, 0.38);
 }
 
 .btn-secondary {
@@ -941,8 +941,8 @@ input[type="date"].input::-webkit-date-and-time-value {
 /* Frosted glass segmented filter sitting inside Royal Cobalt card header */
 .segmented {
   display: inline-flex;
-  background: rgba(6, 24, 48, 0.34);
-  border: 1px solid rgba(191, 219, 254, 0.24);
+  background: rgba(6, 33, 58, 0.32);
+  border: 1px solid rgba(186, 230, 253, 0.28);
   padding: 3px;
   border-radius: var(--radius-sm);
   gap: 2px;
@@ -951,7 +951,7 @@ input[type="date"].input::-webkit-date-and-time-value {
 .seg-btn {
   border: none;
   background: transparent;
-  color: #dbeafe;
+  color: #e0f2fe;
   font-family: inherit;
   font-size: 0.75rem;
   font-weight: 600;
@@ -1018,12 +1018,12 @@ input[type="date"].input::-webkit-date-and-time-value {
 }
 
 .booking-list::-webkit-scrollbar-thumb {
-  background: #b0c9ea;
+  background: #9eccef;
   border-radius: 999px;
 }
 
 .booking-list::-webkit-scrollbar-thumb:hover {
-  background: #84acd9;
+  background: #6eb2e6;
 }
 
 .date-group {
@@ -1088,7 +1088,7 @@ input[type="date"].input::-webkit-date-and-time-value {
 }
 
 @keyframes highlightPulse {
-  0% { background: #cfe3ff; border-color: var(--azure-500); }
+  0% { background: #bae6fd; border-color: var(--azure-500); }
   100% { background: #ffffff; border-color: var(--border); }
 }
 
@@ -1183,7 +1183,7 @@ input[type="date"].input::-webkit-date-and-time-value {
 
 /* ===== SHIMMER SKELETON LOADERS ===== */
 .skeleton {
-  background: linear-gradient(90deg, #e3eefc 25%, #d2e3fa 50%, #e3eefc 75%);
+  background: linear-gradient(90deg, #e0f2fe 25%, #c8e7fc 50%, #e0f2fe 75%);
   background-size: 200% 100%;
   animation: shimmer 1.3s ease-in-out infinite;
   border-radius: 4px;
@@ -1228,7 +1228,7 @@ input[type="date"].input::-webkit-date-and-time-value {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(6, 24, 48, 0.62);
+  background: rgba(6, 33, 58, 0.58);
   backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
