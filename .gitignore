@@ -1,0 +1,16 @@
+# Local Firebase credentials (injected via GitHub Actions on deploy)
+js/config/firebase-config.js
+
+# Keep security rules private in Firebase Console only
+firestore.rules
+firestore.indexes.json
+firebase.json
+.firebaserc
+
+# Environment & local tooling
+.env
+.env.*
+.DS_Store
+Thumbs.db
+node_modules/
+.vscode/

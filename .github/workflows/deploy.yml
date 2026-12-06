@@ -1,0 +1,79 @@
+name: Deploy BMU Booking System to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Generate Firebase config from GitHub Secrets
+        env:
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_APP_ID: ${{ secrets.FIREBASE_APP_ID }}
+          FIREBASE_MEASUREMENT_ID: ${{ secrets.FIREBASE_MEASUREMENT_ID }}
+        run: |
+          mkdir -p js/config
+          node -e '
+            const fs = require("fs");
+            const required = [
+              "FIREBASE_API_KEY",
+              "FIREBASE_AUTH_DOMAIN",
+              "FIREBASE_PROJECT_ID",
+              "FIREBASE_STORAGE_BUCKET",
+              "FIREBASE_MESSAGING_SENDER_ID",
+              "FIREBASE_APP_ID"
+            ];
+            for (const key of required) {
+              if (!process.env[key]) {
+                console.error(`Missing required GitHub Secret: ${key}`);
+                process.exit(1);
+              }
+            }
+            const config = {
+              apiKey: process.env.FIREBASE_API_KEY,
+              authDomain: process.env.FIREBASE_AUTH_DOMAIN,
+              projectId: process.env.FIREBASE_PROJECT_ID,
+              storageBucket: process.env.FIREBASE_STORAGE_BUCKET,
+              messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID,
+              appId: process.env.FIREBASE_APP_ID,
+              measurementId: process.env.FIREBASE_MEASUREMENT_ID || ""
+            };
+            const output = `// Auto-generated during GitHub Actions deployment\nexport const FIREBASE_CONFIG = ${JSON.stringify(config, null, 2)};\n\nexport function isFirebaseConfigured() {\n  return Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);\n}\n`;
+            fs.writeFileSync("js/config/firebase-config.js", output, "utf8");
+          '
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
