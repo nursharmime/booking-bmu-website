@@ -410,6 +410,7 @@ export function renderSlotTimeline({
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'slot-btn';
+            btn.textContent = offset === 0 ? '00' : '30';
 
             const slotRangeText = `${minutesToTime(slotStart)} – ${minutesToTime(slotEnd)}`;
             let statusLabel = 'Kosong (klik untuk pilih)';
@@ -528,6 +529,8 @@ export function renderBookingList(
         roomMap = new Map(),
         recentlyCreatedId = null,
         hasActiveFilterOrSearch = false,
+        activeFilter = 'upcoming',
+        hasSearch = false,
         onResetView = null,
     }
 ) {
@@ -539,9 +542,13 @@ export function renderBookingList(
         empty.appendChild(createSvgIcon('inbox', 28));
 
         const msg = document.createElement('p');
-        msg.textContent = hasActiveFilterOrSearch
-            ? 'Tiada rekod tempahan sepadan dengan tapisan semasa.'
-            : 'Tiada rekod tempahan buat masa ini.';
+        if (hasSearch) {
+            msg.textContent = 'Tiada rekod tempahan sepadan dengan carian anda.';
+        } else if (activeFilter === 'today') {
+            msg.textContent = 'Tiada tempahan hari ini — bilik kosong sepanjang hari.';
+        } else {
+            msg.textContent = 'Tiada rekod tempahan buat masa ini.';
+        }
         empty.appendChild(msg);
 
         if (hasActiveFilterOrSearch && typeof onResetView === 'function') {
@@ -610,16 +617,39 @@ export function renderBookingList(
             const body = document.createElement('div');
             body.className = 'booking-body';
 
-            const topRow = document.createElement('div');
-            topRow.className = 'booking-top';
+            // Primary scan anchor: Time slot + room/live badges
+            const timeRow = document.createElement('div');
+            timeRow.className = 'booking-time-row';
+
+            const timePill = document.createElement('span');
+            timePill.className = 'booking-time-pill';
+            timePill.appendChild(createSvgIcon('clock', 12));
+            const durationStr = formatDurationMY((item.endMins ?? 0) - (item.startMins ?? 0));
+            const timeText = document.createElement('span');
+            timeText.textContent = durationStr
+                ? `${item.masaMula} – ${item.masaTamat} · ${durationStr}`
+                : `${item.masaMula} – ${item.masaTamat}`;
+            timePill.appendChild(timeText);
+            timeRow.appendChild(timePill);
 
             if (showRoomBadge) {
                 const matchedRoom = roomMap.get(item.roomId);
                 const roomTag = document.createElement('span');
                 roomTag.className = 'booking-room-tag';
                 roomTag.textContent = matchedRoom?.code || item.roomId?.toUpperCase() || 'BMU';
-                topRow.appendChild(roomTag);
+                timeRow.appendChild(roomTag);
             }
+
+            if (ongoing) {
+                const liveTag = document.createElement('span');
+                liveTag.className = 'live-tag';
+                liveTag.textContent = 'Sedang Berlangsung';
+                timeRow.appendChild(liveTag);
+            }
+
+            // Secondary scan row: Requester & Department
+            const personRow = document.createElement('div');
+            personRow.className = 'booking-top';
 
             const nameEl = document.createElement('span');
             nameEl.className = 'booking-name';
@@ -629,35 +659,13 @@ export function renderBookingList(
             deptEl.className = 'booking-dept';
             deptEl.textContent = item.jabatan;
 
-            topRow.append(nameEl, deptEl);
-
-            if (ongoing) {
-                const liveTag = document.createElement('span');
-                liveTag.className = 'live-tag';
-                liveTag.textContent = 'Sedang Berlangsung';
-                topRow.appendChild(liveTag);
-            }
-
-            const metaRow = document.createElement('div');
-            metaRow.className = 'booking-meta';
-
-            const timeChip = document.createElement('span');
-            timeChip.className = 'meta-chip';
-            timeChip.appendChild(createSvgIcon('clock', 13));
-            const durationStr = formatDurationMY((item.endMins ?? 0) - (item.startMins ?? 0));
-            const timeText = document.createElement('span');
-            timeText.textContent = durationStr
-                ? `${item.masaMula} – ${item.masaTamat} (${durationStr})`
-                : `${item.masaMula} – ${item.masaTamat}`;
-            timeChip.appendChild(timeText);
-
-            metaRow.appendChild(timeChip);
+            personRow.append(nameEl, deptEl);
 
             const purposeEl = document.createElement('p');
             purposeEl.className = 'booking-purpose';
             purposeEl.textContent = item.tujuan;
 
-            body.append(topRow, metaRow, purposeEl);
+            body.append(timeRow, personRow, purposeEl);
 
             const cancelBtn = document.createElement('button');
             cancelBtn.type = 'button';

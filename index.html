@@ -111,7 +111,10 @@
     <!-- Live room occupancy strip (instant situational awareness) -->
     <div class="room-status-strip">
         <div id="roomSwitcherWrap" class="room-switcher-wrap" hidden>
-            <div id="roomSwitcherBar" class="room-switcher-bar" role="tablist" aria-label="Pilih bilik atau ruang">
+            <div class="room-switcher-inner">
+                <span class="room-switcher-label">Pilih Ruang:</span>
+                <div id="roomSwitcherBar" class="room-switcher-bar" role="tablist" aria-label="Pilih bilik atau ruang">
+                </div>
             </div>
         </div>
         <div class="room-status-inner">
@@ -136,93 +139,32 @@
             </div>
 
             <form id="bookingForm" class="form" novalidate>
-                <div class="field-grid">
-                    <div class="field">
-                        <label for="namaPemohon" class="label">Nama Pemohon</label>
-                        <div class="input-wrap">
-                            <input type="text" id="namaPemohon" name="namaPemohon" class="input input-upper"
-                                maxlength="100" autocomplete="name" placeholder="Nama penuh" required>
-                            <span class="valid-tick" aria-hidden="true">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                    stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                    <polyline points="20 6 9 17 4 12"></polyline>
-                                </svg>
-                            </span>
-                        </div>
-                        <span id="err-namaPemohon" class="field-error" role="alert"></span>
-                    </div>
-
-                    <div class="field">
-                        <label for="emelPemohon" class="label">Emel Pemohon</label>
-                        <div class="input-wrap">
-                            <input type="email" id="emelPemohon" name="emelPemohon" class="input" maxlength="120"
-                                autocomplete="email" placeholder="nama@domain.com" required>
-                            <span class="valid-tick" aria-hidden="true">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                    stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                    <polyline points="20 6 9 17 4 12"></polyline>
-                                </svg>
-                            </span>
-                        </div>
-                        <span id="err-emelPemohon" class="field-error" role="alert"></span>
-                    </div>
-                </div>
-
-                <div class="field-grid">
-                    <div class="field">
-                        <label for="jabatan" class="label">Jabatan / Unit</label>
-                        <div class="input-wrap">
-                            <input type="text" id="jabatan" name="jabatan" class="input input-upper" maxlength="100"
-                                placeholder="Nama jabatan atau unit" required>
-                            <span class="valid-tick" aria-hidden="true">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                    stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                    <polyline points="20 6 9 17 4 12"></polyline>
-                                </svg>
-                            </span>
-                        </div>
-                        <span id="err-jabatan" class="field-error" role="alert"></span>
-                    </div>
-
-                    <div class="field">
-                        <div class="label-row">
-                            <label for="tarikhTempahan" class="label">Tarikh</label>
-                            <div class="quick-pills" role="group" aria-label="Pilih tarikh pantas">
-                                <button type="button" class="quick-pill" data-quick-date="today">Hari Ini</button>
-                                <button type="button" class="quick-pill" data-quick-date="tomorrow">Esok</button>
-                            </div>
-                        </div>
-                        <input type="date" id="tarikhTempahan" name="tarikhTempahan" class="input" required>
-                        <span id="err-tarikhTempahan" class="field-error" role="alert"></span>
-                    </div>
+                <!-- Step 1: Date & Slot Selection First -->
+                <div class="form-step-head">
+                    <span class="step-num" aria-hidden="true">1</span>
+                    <span class="step-title">Pilih Tarikh &amp; Slot Masa</span>
                 </div>
 
                 <div class="field">
                     <div class="label-row">
-                        <label for="tujuan" class="label">Tujuan Mesyuarat</label>
-                        <span id="tujuanCounter" class="char-counter" aria-live="off">0/160</span>
+                        <label for="tarikhTempahan" class="label">Tarikh Tempahan</label>
+                        <div class="quick-pills" role="group" aria-label="Pilih tarikh pantas">
+                            <button type="button" class="quick-pill" data-quick-date="today">Hari Ini</button>
+                            <button type="button" class="quick-pill" data-quick-date="tomorrow">Esok</button>
+                        </div>
                     </div>
-                    <div class="input-wrap">
-                        <input type="text" id="tujuan" name="tujuan" class="input input-upper" maxlength="160"
-                            placeholder="Contoh: Mesyuarat Penyelarasan Projek" required>
-                        <span class="valid-tick" aria-hidden="true">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                <polyline points="20 6 9 17 4 12"></polyline>
-                            </svg>
-                        </span>
-                    </div>
-                    <span id="err-tujuan" class="field-error" role="alert"></span>
+                    <input type="date" id="tarikhTempahan" name="tarikhTempahan" class="input" required>
+                    <span id="err-tarikhTempahan" class="field-error" role="alert"></span>
                 </div>
 
-                <!-- Interactive half-hour slot selector (genuine clickable affordance) -->
+                <!-- Interactive half-hour slot selector -->
                 <div class="availability-box" aria-live="polite">
                     <div class="availability-head">
-                        <div>
+                        <div class="availability-title-row">
                             <span class="availability-title">
-                                Slot Masa · <strong id="slotTimelineDateLabel">-</strong>
+                                <strong id="slotTimelineDateLabel">-</strong>
                             </span>
-                            <span class="availability-hint">Klik petak kosong (:00 / :30) untuk pilih masa mula</span>
+                            <span id="slotSelectedPill" class="slot-selected-pill" hidden>-</span>
                         </div>
                         <div class="availability-legend">
                             <span class="legend-item"><i class="swatch swatch-free"></i>Kosong</span>
@@ -258,10 +200,86 @@
                     </div>
                 </div>
 
-                <!-- Live booking preview / conflict feedback strip -->
+                <!-- Live slot confirmation / conflict banner -->
                 <div id="bookingPreview" class="preview-strip" data-state="ready" role="status" aria-live="polite">
                     <span id="bookingPreviewIcon" class="preview-icon" aria-hidden="true"></span>
                     <span id="bookingPreviewText">Pilih tarikh dan slot masa untuk semakan.</span>
+                </div>
+
+                <!-- Step 2: Requester Details -->
+                <div class="form-step-head form-step-divider">
+                    <span class="step-num" aria-hidden="true">2</span>
+                    <span class="step-title">Maklumat Pemohon</span>
+                </div>
+
+                <div class="field-grid">
+                    <div class="field">
+                        <label for="namaPemohon" class="label">Nama Pemohon</label>
+                        <div class="input-wrap">
+                            <input type="text" id="namaPemohon" name="namaPemohon" class="input input-upper"
+                                maxlength="100" autocomplete="name" placeholder="Nama penuh" required>
+                            <span class="valid-tick" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"></polyline>
+                                </svg>
+                            </span>
+                        </div>
+                        <span id="err-namaPemohon" class="field-error" role="alert"></span>
+                    </div>
+
+                    <div class="field">
+                        <div class="label-row">
+                            <label for="emelPemohon" class="label">Emel Pemohon</label>
+                            <span class="label-hint">Untuk batal</span>
+                        </div>
+                        <div class="input-wrap">
+                            <input type="email" id="emelPemohon" name="emelPemohon" class="input" maxlength="120"
+                                autocomplete="email" placeholder="nama@domain.com" required>
+                            <span class="valid-tick" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"></polyline>
+                                </svg>
+                            </span>
+                        </div>
+                        <span id="err-emelPemohon" class="field-error" role="alert"></span>
+                    </div>
+                </div>
+
+                <div class="field-grid">
+                    <div class="field">
+                        <label for="jabatan" class="label">Jabatan / Unit</label>
+                        <div class="input-wrap">
+                            <input type="text" id="jabatan" name="jabatan" class="input input-upper" maxlength="100"
+                                placeholder="Nama jabatan atau unit" required>
+                            <span class="valid-tick" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"></polyline>
+                                </svg>
+                            </span>
+                        </div>
+                        <span id="err-jabatan" class="field-error" role="alert"></span>
+                    </div>
+
+                    <div class="field">
+                        <div class="label-row">
+                            <label for="tujuan" class="label">Tujuan Mesyuarat</label>
+                            <span id="tujuanCounter" class="char-counter" aria-live="off">0/160</span>
+                        </div>
+                        <div class="input-wrap">
+                            <input type="text" id="tujuan" name="tujuan" class="input input-upper" maxlength="160"
+                                placeholder="Contoh: Mesyuarat Projek" required>
+                            <span class="valid-tick" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="20 6 9 17 4 12"></polyline>
+                                </svg>
+                            </span>
+                        </div>
+                        <span id="err-tujuan" class="field-error" role="alert"></span>
+                    </div>
                 </div>
 
                 <button type="submit" id="submitBtn" class="btn btn-primary btn-full" disabled>

@@ -69,13 +69,13 @@ import {
 } from './ui/feedback.js';
 
 const FORM_FIELD_IDS = [
+    'tarikhTempahan',
+    'masaMula',
+    'masaTamat',
     'namaPemohon',
     'emelPemohon',
     'jabatan',
     'tujuan',
-    'tarikhTempahan',
-    'masaMula',
-    'masaTamat',
 ];
 
 const ROOM_FORM_FIELD_IDS = [
@@ -121,6 +121,25 @@ function updateUrlRoomParam(roomId) {
             url.searchParams.set('room', roomId);
         }
         window.history.replaceState({}, '', url.toString());
+    } catch {
+        // Ignore history API restrictions in sandboxed environments
+    }
+}
+
+// Removes stray non-room query parameters left by interrupted form submissions
+function sanitizeUrlParams() {
+    try {
+        const url = new URL(window.location.href);
+        let changed = false;
+        for (const key of [...url.searchParams.keys()]) {
+            if (key !== 'room') {
+                url.searchParams.delete(key);
+                changed = true;
+            }
+        }
+        if (changed) {
+            window.history.replaceState({}, '', url.toString());
+        }
     } catch {
         // Ignore history API restrictions in sandboxed environments
     }
@@ -175,6 +194,7 @@ const dom = {
     quickDateBtns: document.querySelectorAll('[data-quick-date]'),
     durationBtns: document.querySelectorAll('[data-duration]'),
     slotTimelineDateLabel: document.getElementById('slotTimelineDateLabel'),
+    slotSelectedPill: document.getElementById('slotSelectedPill'),
     slotTimelineGrid: document.getElementById('slotTimelineGrid'),
     slotTimelineSummary: document.getElementById('slotTimelineSummary'),
     bookingPreview: document.getElementById('bookingPreview'),
@@ -473,6 +493,8 @@ function updateScheduleView({ scrollToHighlighted = false } = {}) {
         roomMap: state.roomMap,
         recentlyCreatedId: state.recentlyCreatedId,
         hasActiveFilterOrSearch: hasFilterOrSearch,
+        activeFilter: state.filter,
+        hasSearch: Boolean(state.searchQuery.trim()),
         onResetView: () => {
             dom.searchInput.value = '';
             state.searchQuery = '';
@@ -558,6 +580,18 @@ function updateAvailabilityAndClash() {
         closedReason: state.closedReason,
         onSlotPick: handleSlotPick,
     });
+
+    if (dom.slotSelectedPill) {
+        const showRange =
+            !state.closedReason &&
+            !Number.isNaN(startMins) &&
+            !Number.isNaN(endMins) &&
+            endMins > startMins;
+        dom.slotSelectedPill.hidden = !showRange;
+        if (showRange) {
+            dom.slotSelectedPill.textContent = `${dom.masaMula.value} – ${dom.masaTamat.value}`;
+        }
+    }
 
     if (state.closedReason) {
         state.hasClash = false;
@@ -962,9 +996,7 @@ async function renderQrPreviewForRoom(roomId) {
     const reqSeq = ++state.qrRenderSeq;
     dom.qrSvgMount.replaceChildren();
     const placeholder = document.createElement('div');
-    placeholder.className = 'skeleton';
-    placeholder.style.width = '196px';
-    placeholder.style.height = '196px';
+    placeholder.className = 'skeleton qr-skeleton';
     dom.qrSvgMount.appendChild(placeholder);
 
     try {
@@ -1551,6 +1583,7 @@ function handleRoomsSnapshot(rooms) {
 }
 
 function bootstrap() {
+    sanitizeUrlParams();
     const initialRoom = getSelectedRoom();
     const todayISO = getTodayISO();
     dom.tarikh.min = todayISO;
