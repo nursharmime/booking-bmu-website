@@ -183,8 +183,11 @@ const state = {
 
 const dom = {
     brandRoomSub: document.getElementById('brandRoomSub'),
+    heroRoomStatBox: document.getElementById('heroRoomStatBox'),
     heroFreeRoomsCount: document.getElementById('heroFreeRoomsCount'),
+    heroRoomStatusSub: document.getElementById('heroRoomStatusSub'),
     heroTodayBookingsCount: document.getElementById('heroTodayBookingsCount'),
+    heroTodaySub: document.getElementById('heroTodaySub'),
     roomDirectoryHint: document.getElementById('roomDirectoryHint'),
     roomCardsGrid: document.getElementById('roomCardsGrid'),
     mobileTabBtns: document.querySelectorAll('.mobile-tab'),
@@ -404,8 +407,11 @@ function updateHeroDirectoryView() {
     const isLoading = !state.hasInitialLoad && !state.hasRoomsLoaded;
 
     renderHeroStats({
+        roomBoxEl: dom.heroRoomStatBox,
         freeRoomsEl: dom.heroFreeRoomsCount,
+        roomSubEl: dom.heroRoomStatusSub,
         todayBookingsEl: dom.heroTodayBookingsCount,
+        todaySubEl: dom.heroTodaySub,
         rooms: state.rooms,
         allBookings: state.bookings,
         isLoading: !state.hasInitialLoad,

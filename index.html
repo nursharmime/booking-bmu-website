@@ -117,13 +117,18 @@
                 </div>
 
                 <div class="hero-stats" aria-live="polite">
-                    <div class="stat-box">
-                        <span id="heroFreeRoomsCount" class="stat-val">-</span>
-                        <span class="stat-label">Bilik Kosong Sekarang</span>
+                    <div id="heroRoomStatBox" class="stat-box" data-state="loading">
+                        <span class="stat-label">Status Ruang Sekarang</span>
+                        <div class="stat-val-row">
+                            <span class="stat-dot" aria-hidden="true"></span>
+                            <span id="heroFreeRoomsCount" class="stat-val">Checking...</span>
+                        </div>
+                        <span id="heroRoomStatusSub" class="stat-sub">Menyemak ketersediaan bilik</span>
                     </div>
                     <div class="stat-box">
-                        <span id="heroTodayBookingsCount" class="stat-val">-</span>
                         <span class="stat-label">Booking Hari Ini</span>
+                        <span id="heroTodayBookingsCount" class="stat-val">-</span>
+                        <span id="heroTodaySub" class="stat-sub">Memuatkan jadual</span>
                     </div>
                 </div>
             </div>

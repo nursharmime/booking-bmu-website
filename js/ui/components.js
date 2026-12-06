@@ -197,29 +197,121 @@ export function getRoomLiveStatus(room, allBookings) {
     return { state: 'free', reason: 'available', current: null, next };
 }
 
-// Updates top-right hero KPI counters
-export function renderHeroStats({ freeRoomsEl, todayBookingsEl, rooms, allBookings, isLoading }) {
+// Updates top-right hero status cards with human-readable live availability and next-open cues
+export function renderHeroStats({
+    roomBoxEl,
+    freeRoomsEl,
+    roomSubEl,
+    todayBookingsEl,
+    todaySubEl,
+    rooms,
+    allBookings,
+    isLoading,
+}) {
     if (!freeRoomsEl || !todayBookingsEl) return;
 
     if (isLoading) {
-        freeRoomsEl.textContent = '-';
+        if (roomBoxEl) roomBoxEl.dataset.state = 'loading';
+        freeRoomsEl.textContent = 'Checking...';
+        if (roomSubEl) roomSubEl.textContent = 'Menyemak ketersediaan bilik';
         todayBookingsEl.textContent = '-';
+        if (todaySubEl) todaySubEl.textContent = 'Loading jadual...';
         return;
     }
 
     const visibleRooms = rooms.filter((r) => !r.archived);
     const visibleRoomIds = new Set(visibleRooms.map((r) => r.id));
-    const freeCount = visibleRooms.filter(
-        (room) => getRoomLiveStatus(room, allBookings).state === 'free'
-    ).length;
-
     const todayISO = getTodayISO();
-    const todayBookingCount = allBookings.filter(
-        (b) => b.tarikh === todayISO && visibleRoomIds.has(b.roomId)
-    ).length;
+    const nowMins = getCurrentMinutesOfDay();
 
-    freeRoomsEl.textContent = `${freeCount} / ${visibleRooms.length}`;
-    todayBookingsEl.textContent = String(todayBookingCount);
+    const roomStatuses = visibleRooms.map((room) => ({
+        room,
+        live: getRoomLiveStatus(room, allBookings),
+    }));
+
+    const freeRooms = roomStatuses.filter((item) => item.live.state === 'free');
+    const occupiedRooms = roomStatuses.filter((item) => item.live.state === 'occupied');
+    const openNowRooms = [...freeRooms, ...occupiedRooms];
+    const activeRooms = visibleRooms.filter((r) => r.active);
+
+    // Card 1: Current live availability across all rooms
+    if (visibleRooms.length === 0 || activeRooms.length === 0) {
+        if (roomBoxEl) roomBoxEl.dataset.state = 'closed';
+        freeRoomsEl.textContent = 'Tutup Sementara';
+        if (roomSubEl) roomSubEl.textContent = 'Semua ruang ditutup buat masa ini';
+    } else if (freeRooms.length > 0) {
+        if (roomBoxEl) roomBoxEl.dataset.state = 'free';
+        freeRoomsEl.textContent =
+            visibleRooms.length === 1 ? 'Bilik Kosong' : `${freeRooms.length} Bilik Kosong`;
+
+        if (roomSubEl) {
+            if (occupiedRooms.length > 0) {
+                roomSubEl.textContent = `${occupiedRooms.length} lagi sedang digunakan`;
+            } else if (openNowRooms.length > 1) {
+                roomSubEl.textContent = `Semua ${openNowRooms.length} bilik tersedia`;
+            } else {
+                roomSubEl.textContent = 'Sedia untuk digunakan sekarang';
+            }
+        }
+    } else if (occupiedRooms.length > 0) {
+        if (roomBoxEl) roomBoxEl.dataset.state = 'occupied';
+        freeRoomsEl.textContent =
+            openNowRooms.length === 1 ? 'Sedang Digunakan' : 'Semua Digunakan';
+
+        if (roomSubEl) {
+            const earliestEnd = Math.min(
+                ...occupiedRooms.map((item) => item.live.current?.endMins ?? 1440)
+            );
+            roomSubEl.textContent =
+                earliestEnd < 1440
+                    ? `Kosong semula jam ${minutesToTime(earliestEnd)}`
+                    : 'Semua ruang sedang ada sesi';
+        }
+    } else {
+        // Every active room is currently outside operating hours or on a closed day
+        if (roomBoxEl) roomBoxEl.dataset.state = 'closed';
+
+        const upcomingOpenToday = activeRooms
+            .filter((r) => isRoomOpenOnDate(todayISO, r))
+            .map((r) => getRoomDayWindow(r, todayISO).startMins)
+            .filter((start) => start > nowMins);
+
+        const anyOpenToday = activeRooms.some((r) => isRoomOpenOnDate(todayISO, r));
+
+        if (upcomingOpenToday.length > 0) {
+            const earliestOpen = Math.min(...upcomingOpenToday);
+            freeRoomsEl.textContent = 'Belum Buka';
+            if (roomSubEl) roomSubEl.textContent = `Buka jam ${minutesToTime(earliestOpen)} · Boleh book awal`;
+        } else if (anyOpenToday) {
+            freeRoomsEl.textContent = 'Luar Waktu Operasi';
+            if (roomSubEl) roomSubEl.textContent = 'Booking untuk esok dibuka 24 jam';
+        } else {
+            freeRoomsEl.textContent = 'Tutup Hari Ini';
+            if (roomSubEl) roomSubEl.textContent = 'Boleh book untuk hari operasi seterusnya';
+        }
+    }
+
+    // Card 2: Today's booking summary
+    const todayBookings = allBookings.filter(
+        (b) => b.tarikh === todayISO && visibleRoomIds.has(b.roomId)
+    );
+    const ongoingCount = todayBookings.filter(
+        (b) => b.startMins <= nowMins && nowMins < b.endMins
+    ).length;
+    const upcomingToday = todayBookings.filter((b) => b.startMins > nowMins);
+
+    todayBookingsEl.textContent = `${todayBookings.length} Booking`;
+    if (todaySubEl) {
+        if (todayBookings.length === 0) {
+            todaySubEl.textContent = 'Tiada booking direkodkan hari ini';
+        } else if (ongoingCount > 0) {
+            todaySubEl.textContent = `${ongoingCount} sesi sedang berlangsung`;
+        } else if (upcomingToday.length > 0) {
+            todaySubEl.textContent = `Seterusnya jam ${upcomingToday[0].masaMula}`;
+        } else {
+            todaySubEl.textContent = 'Semua sesi hari ini telah tamat';
+        }
+    }
 }
 
 // Renders prominent visual room cards in the landing hero (clear affordance on desktop & mobile)
