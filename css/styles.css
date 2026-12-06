@@ -1716,26 +1716,14 @@ input[type="date"].input::-webkit-date-and-time-value {
 }
 
 /* ===== MODALS ===== */
-html.modal-open {
+html.modal-open,
+body.modal-open {
     overflow: hidden;
-    height: 100%;
     overscroll-behavior: none;
 }
 
 body.modal-open {
-    position: fixed;
-    top: var(--scroll-lock-top, 0px);
-    left: 0;
-    right: 0;
-    width: 100%;
-    overflow: hidden;
-    overscroll-behavior: none;
     padding-right: var(--scrollbar-comp, 0px);
-}
-
-/* Keep sticky topbar visually anchored when body is frozen at -scrollY */
-body.modal-open .topbar {
-    transform: translateY(var(--scroll-lock-y, 0px));
 }
 
 .modal-backdrop {
@@ -1746,10 +1734,7 @@ body.modal-open .topbar {
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding:
-        calc(var(--modal-pad) + var(--vv-top, 0px))
-        var(--modal-pad)
-        calc(var(--modal-pad) + var(--vv-bottom, 0px));
+    padding: 0 var(--modal-pad);
     z-index: 50;
     overflow: hidden;
     overscroll-behavior: contain;
@@ -1761,7 +1746,7 @@ body.modal-open .topbar {
 .modal-backdrop::before {
     content: '';
     position: fixed;
-    inset: -120px;
+    inset: -160px;
     background: rgba(6, 33, 58, 0.6);
     z-index: -1;
     pointer-events: none;
@@ -1779,8 +1764,8 @@ body.modal-open .topbar {
     z-index: 1;
     width: 100%;
     max-width: 420px;
-    max-height: calc(var(--vvh, 100dvh) - (var(--modal-pad) * 2));
-    margin: auto 0;
+    margin-top: var(--panel-top, 16px);
+    max-height: var(--panel-max-h, calc(100dvh - 32px));
     background: var(--bg-surface);
     border: 1px solid var(--border);
     border-top: 4px solid var(--cobalt-700);
@@ -1793,6 +1778,11 @@ body.modal-open .topbar {
     touch-action: pan-y;
     outline: none;
     animation: modalIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Subtle bottom scroll cue when tall modal has more content below */
+.modal-panel[data-scroll-bottom="true"] {
+    box-shadow: inset 0 -10px 14px -10px rgba(14, 74, 130, 0.28), var(--shadow-lg);
 }
 
 .modal-panel-md {
@@ -1825,6 +1815,11 @@ body.modal-open .topbar {
     margin-bottom: 14px;
     background: var(--bg-surface);
     border-bottom: 1px solid var(--bg-ice);
+    transition: box-shadow 0.15s ease;
+}
+
+.modal-panel[data-scroll-top="true"] .modal-head {
+    box-shadow: 0 6px 12px -8px rgba(10, 49, 84, 0.22);
 }
 
 .modal-title {
@@ -1861,6 +1856,30 @@ body.modal-open .topbar {
     display: flex;
     flex-direction: column;
     gap: 14px;
+}
+
+/* Smart compact density when mobile software keyboard is open */
+.modal-backdrop.is-keyboard-open .modal-panel {
+    padding-bottom: 14px;
+}
+
+.modal-backdrop.is-keyboard-open .modal-head {
+    padding: 11px 0 9px;
+    margin-bottom: 10px;
+}
+
+.modal-backdrop.is-keyboard-open .modal-summary {
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    font-size: 0.76rem;
+}
+
+.modal-backdrop.is-keyboard-open .modal-form {
+    gap: 10px;
+}
+
+.modal-backdrop.is-keyboard-open .field-error:empty {
+    min-height: 0;
 }
 
 .admin-override-tag {

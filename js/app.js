@@ -160,6 +160,9 @@ const state = {
     lockedScrollY: 0,
     lastTouchY: 0,
     modalViewportTimers: [],
+    baseViewportHeight: 0,
+    modalResizeObserver: null,
+    modalRafId: null,
     hasRoomsLoaded: false,
     bookings: [],
     hasInitialLoad: false,
@@ -743,7 +746,7 @@ function updateAvailabilityAndClash() {
     }
 }
 
-/* ===== ACCESSIBLE MODAL ENGINE (IOS SCROLL LOCK, VIEWPORT ANCHOR & FOCUS TRAP) ===== */
+/* ===== SMART ADAPTIVE MODAL ENGINE (VIEWPORT SOLVER, SCROLL LOCK & FOCUS TRAP) ===== */
 
 const FOCUSABLE_SELECTOR = [
     'a[href]',
@@ -773,9 +776,31 @@ function clearModalViewportTimers() {
         window.clearTimeout(timerId);
     }
     state.modalViewportTimers = [];
+    if (state.modalRafId) {
+        window.cancelAnimationFrame(state.modalRafId);
+        state.modalRafId = null;
+    }
 }
 
-function ensureFocusedInputVisibleInModal(targetEl) {
+function isEditableModalElement(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
+function updateModalScrollIndicators(panel) {
+    if (!panel) return;
+    const maxScroll = Math.max(0, panel.scrollHeight - panel.clientHeight);
+    panel.dataset.scrollTop = panel.scrollTop > 4 ? 'true' : 'false';
+    panel.dataset.scrollBottom = maxScroll > 4 && panel.scrollTop < maxScroll - 4 ? 'true' : 'false';
+}
+
+function handleModalPanelScroll(event) {
+    updateModalScrollIndicators(event.currentTarget);
+}
+
+// Keeps the focused field (its label + input + error) comfortably visible inside the modal panel
+function ensureFocusedFieldVisibleInModal(targetEl) {
     const modalEl = state.activeModalEl;
     if (!modalEl || modalEl.hidden || !targetEl || !modalEl.contains(targetEl)) return;
 
@@ -785,62 +810,123 @@ function ensureFocusedInputVisibleInModal(targetEl) {
     const head = panel.querySelector('.modal-head');
     const headBottom = head ? head.getBoundingClientRect().bottom : panel.getBoundingClientRect().top;
     const panelRect = panel.getBoundingClientRect();
+    const fieldWrap = targetEl.closest('.field') || targetEl;
     const targetRect = targetEl.getBoundingClientRect();
-    const pad = 14;
+    const fieldRect = fieldWrap.getBoundingClientRect();
+    const pad = 12;
 
     if (targetRect.bottom > panelRect.bottom - pad) {
         panel.scrollTop += targetRect.bottom - (panelRect.bottom - pad);
-    } else if (targetRect.top < headBottom + pad) {
-        panel.scrollTop -= (headBottom + pad) - targetRect.top;
+    } else if (fieldRect.top < headBottom + pad) {
+        panel.scrollTop -= (headBottom + pad) - fieldRect.top;
     }
+
+    updateModalScrollIndicators(panel);
 }
 
-function syncActiveModalViewport() {
+// Core geometry solver: places short/tall modals cleanly inside the exact live visual viewport
+function layoutActiveModal(focusTarget = null) {
     const modalEl = state.activeModalEl;
     if (!modalEl || modalEl.hidden) return;
 
+    const panel = modalEl.querySelector('.modal-panel');
+    if (!panel) return;
+
     const vv = window.visualViewport;
-    if (vv) {
-        const layoutH = window.innerHeight || document.documentElement.clientHeight;
-        const safeVvh = Math.max(180, Math.round(vv.height));
-        const vvTop = Math.max(0, Math.min(Math.round(vv.offsetTop), Math.max(0, layoutH - safeVvh)));
-        const vvBottom = Math.max(0, Math.round(layoutH - vvTop - safeVvh));
+    const vvHeight = Math.max(160, Math.round(vv ? vv.height : window.innerHeight));
+    const vvTop = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
 
-        modalEl.style.setProperty('--vvh', `${safeVvh}px`);
-        modalEl.style.setProperty('--vv-top', `${vvTop}px`);
-        modalEl.style.setProperty('--vv-bottom', `${vvBottom}px`);
-
-        // Recover from phantom iOS Safari window scroll when keyboard collapses
-        const activeTag = document.activeElement?.tagName;
-        const isEditingField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
-        if (!isEditingField && window.scrollY !== 0) {
-            window.scrollTo(0, 0);
-        }
-    } else {
-        modalEl.style.removeProperty('--vvh');
-        modalEl.style.removeProperty('--vv-top');
-        modalEl.style.removeProperty('--vv-bottom');
+    // Track full-height baseline when no input is focused so keyboard detection stays accurate
+    const activeEl = document.activeElement;
+    const isEditingInModal = modalEl.contains(activeEl) && isEditableModalElement(activeEl);
+    if (!state.baseViewportHeight || (!isEditingInModal && vvHeight > state.baseViewportHeight)) {
+        state.baseViewportHeight = vvHeight;
     }
+
+    const isTouchPointer = !window.matchMedia('(pointer: fine)').matches;
+    const keyboardOpen = isTouchPointer && (state.baseViewportHeight - vvHeight > 100);
+    modalEl.classList.toggle('is-keyboard-open', keyboardOpen);
+
+    const isNarrow = window.innerWidth <= 560;
+    const pad = keyboardOpen ? 8 : (isNarrow ? 10 : 16);
+    const maxHeight = Math.max(140, vvHeight - pad * 2);
+
+    panel.style.setProperty('--panel-max-h', `${maxHeight}px`);
+
+    // Measure actual content height against available visible viewport height
+    const contentHeight = panel.scrollHeight;
+    const renderedHeight = Math.min(contentHeight, maxHeight);
+    const isTall = contentHeight > maxHeight + 2;
+
+    let panelTop;
+    if (isTall) {
+        modalEl.dataset.layout = 'tall';
+        panelTop = vvTop + pad;
+    } else if (keyboardOpen) {
+        // Place short modals comfortably in the upper-center above the software keyboard
+        modalEl.dataset.layout = 'keyboard';
+        const extraSpace = Math.max(0, maxHeight - renderedHeight);
+        panelTop = vvTop + pad + Math.round(Math.min(18, extraSpace * 0.35));
+    } else {
+        modalEl.dataset.layout = 'centered';
+        const extraSpace = Math.max(0, maxHeight - renderedHeight);
+        panelTop = vvTop + pad + Math.round(extraSpace / 2);
+    }
+
+    panel.style.setProperty('--panel-top', `${Math.max(pad, panelTop)}px`);
+    updateModalScrollIndicators(panel);
+
+    const targetToReveal = focusTarget || (isEditingInModal ? activeEl : null);
+    if (targetToReveal) {
+        ensureFocusedFieldVisibleInModal(targetToReveal);
+    }
+}
+
+function requestModalLayout(focusTarget = null) {
+    if (state.modalRafId) {
+        window.cancelAnimationFrame(state.modalRafId);
+    }
+    state.modalRafId = window.requestAnimationFrame(() => {
+        state.modalRafId = null;
+        layoutActiveModal(focusTarget);
+    });
 }
 
 function scheduleModalViewportSync(focusTarget = null) {
     clearModalViewportTimers();
-    syncActiveModalViewport();
+    layoutActiveModal(focusTarget);
 
-    const runSync = () => {
-        syncActiveModalViewport();
-        if (focusTarget) ensureFocusedInputVisibleInModal(focusTarget);
-    };
+    requestModalLayout(focusTarget);
+    state.modalViewportTimers.push(window.setTimeout(() => layoutActiveModal(focusTarget), 100));
+    state.modalViewportTimers.push(window.setTimeout(() => layoutActiveModal(focusTarget), 280));
+    state.modalViewportTimers.push(window.setTimeout(() => layoutActiveModal(focusTarget), 460));
+}
 
-    window.requestAnimationFrame(runSync);
-    state.modalViewportTimers.push(window.setTimeout(runSync, 120));
-    state.modalViewportTimers.push(window.setTimeout(runSync, 340));
+function handleVisualViewportChange() {
+    requestModalLayout();
+}
+
+function handleOrientationChange() {
+    state.baseViewportHeight = 0;
+    scheduleModalViewportSync(null);
+}
+
+function handleWindowScrollWhileLocked() {
+    const modalEl = state.activeModalEl;
+    if (!modalEl || modalEl.hidden) return;
+
+    // Re-anchor immediately; restore background scroll silently once keyboard is not active
+    requestModalLayout();
+    const activeEl = document.activeElement;
+    const isEditing = modalEl.contains(activeEl) && isEditableModalElement(activeEl);
+    if (!isEditing && Math.abs(window.scrollY - state.lockedScrollY) > 1) {
+        window.scrollTo(0, state.lockedScrollY);
+    }
 }
 
 function handleModalFocusIn(event) {
     if (!state.activeModalEl || !state.activeModalEl.contains(event.target)) return;
-    const tag = event.target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    if (isEditableModalElement(event.target)) {
         scheduleModalViewportSync(event.target);
     }
 }
@@ -848,6 +934,17 @@ function handleModalFocusIn(event) {
 function handleModalFocusOut() {
     if (!state.activeModalEl) return;
     scheduleModalViewportSync(null);
+    state.modalViewportTimers.push(
+        window.setTimeout(() => {
+            if (!state.activeModalEl) return;
+            const activeEl = document.activeElement;
+            const stillEditing = state.activeModalEl.contains(activeEl) && isEditableModalElement(activeEl);
+            if (!stillEditing && Math.abs(window.scrollY - state.lockedScrollY) > 1) {
+                window.scrollTo(0, state.lockedScrollY);
+                layoutActiveModal(null);
+            }
+        }, 320)
+    );
 }
 
 function handleModalTouchStart(event) {
@@ -856,7 +953,7 @@ function handleModalTouchStart(event) {
     }
 }
 
-// Prevents iOS Safari touch-drag bleed-through on backdrop, short modals, and scroll boundaries
+// Allows smooth scrolling inside tall modals while blocking backdrop drag and boundary bleed
 function handleModalTouchMove(event) {
     const modalEl = state.activeModalEl;
     if (!modalEl || modalEl.hidden || event.touches.length > 1) return;
@@ -884,13 +981,54 @@ function handleModalTouchMove(event) {
     }
 }
 
+// Prevents desktop mouse-wheel or trackpad overscroll from moving the background page
+function handleModalWheel(event) {
+    const modalEl = state.activeModalEl;
+    if (!modalEl || modalEl.hidden) return;
+
+    const panel = modalEl.querySelector('.modal-panel');
+    if (!panel || !panel.contains(event.target)) {
+        event.preventDefault();
+        return;
+    }
+
+    const maxScroll = panel.scrollHeight - panel.clientHeight;
+    if (maxScroll <= 1) {
+        event.preventDefault();
+        return;
+    }
+
+    const scrollingUpPastTop = panel.scrollTop <= 0 && event.deltaY < 0;
+    const scrollingDownPastBottom = panel.scrollTop >= maxScroll - 1 && event.deltaY > 0;
+    if (scrollingUpPastTop || scrollingDownPastBottom) {
+        event.preventDefault();
+    }
+}
+
+function observeActiveModalPanel(panel) {
+    if (state.modalResizeObserver) {
+        state.modalResizeObserver.disconnect();
+        state.modalResizeObserver = null;
+    }
+    if (!panel || typeof ResizeObserver === 'undefined') return;
+
+    state.modalResizeObserver = new ResizeObserver(() => {
+        requestModalLayout();
+    });
+    state.modalResizeObserver.observe(panel);
+    // Also observe children so expanding <details>, error messages, or QR SVG triggers re-layout
+    for (const child of panel.children) {
+        state.modalResizeObserver.observe(child);
+    }
+}
+
 function focusModalElement(modalEl, preferredEl = null) {
     const panel = modalEl?.querySelector('.modal-panel');
     if (panel && !panel.hasAttribute('tabindex')) {
         panel.setAttribute('tabindex', '-1');
     }
 
-    // Focus modal container on touch devices so keyboard doesn't jump open mid-transition
+    // On touch devices, focus the panel container so the keyboard opens only when user taps a field
     const isFinePointer = window.matchMedia('(pointer: fine)').matches;
     const target = isFinePointer && preferredEl && !preferredEl.disabled ? preferredEl : panel;
 
@@ -903,11 +1041,12 @@ function focusModalElement(modalEl, preferredEl = null) {
 
 function lockPageForModal() {
     state.lockedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
-    const scrollbarComp = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+    state.baseViewportHeight = Math.round(
+        window.visualViewport ? window.visualViewport.height : window.innerHeight
+    );
 
+    const scrollbarComp = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
     document.documentElement.style.setProperty('--scrollbar-comp', `${scrollbarComp}px`);
-    document.documentElement.style.setProperty('--scroll-lock-top', `-${state.lockedScrollY}px`);
-    document.documentElement.style.setProperty('--scroll-lock-y', `${state.lockedScrollY}px`);
     document.documentElement.classList.add('modal-open');
     document.body.classList.add('modal-open');
 
@@ -916,43 +1055,68 @@ function lockPageForModal() {
     });
 
     if (window.visualViewport) {
-        window.visualViewport.addEventListener('resize', syncActiveModalViewport);
-        window.visualViewport.addEventListener('scroll', syncActiveModalViewport);
+        window.visualViewport.addEventListener('resize', handleVisualViewportChange);
+        window.visualViewport.addEventListener('scroll', handleVisualViewportChange);
     }
-    window.addEventListener('resize', syncActiveModalViewport);
-    window.addEventListener('orientationchange', scheduleModalViewportSync);
+    window.addEventListener('resize', handleVisualViewportChange);
+    window.addEventListener('scroll', handleWindowScrollWhileLocked, { passive: true });
+    window.addEventListener('orientationchange', handleOrientationChange);
     document.addEventListener('focusin', handleModalFocusIn);
     document.addEventListener('focusout', handleModalFocusOut);
     document.addEventListener('touchstart', handleModalTouchStart, { passive: true });
     document.addEventListener('touchmove', handleModalTouchMove, { passive: false });
+    document.addEventListener('wheel', handleModalWheel, { passive: false });
 }
 
 function unlockPageFromModal() {
     clearModalViewportTimers();
 
-    if (window.visualViewport) {
-        window.visualViewport.removeEventListener('resize', syncActiveModalViewport);
-        window.visualViewport.removeEventListener('scroll', syncActiveModalViewport);
+    if (state.modalResizeObserver) {
+        state.modalResizeObserver.disconnect();
+        state.modalResizeObserver = null;
     }
-    window.removeEventListener('resize', syncActiveModalViewport);
-    window.removeEventListener('orientationchange', scheduleModalViewportSync);
+
+    if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', handleVisualViewportChange);
+        window.visualViewport.removeEventListener('scroll', handleVisualViewportChange);
+    }
+    window.removeEventListener('resize', handleVisualViewportChange);
+    window.removeEventListener('scroll', handleWindowScrollWhileLocked);
+    window.removeEventListener('orientationchange', handleOrientationChange);
     document.removeEventListener('focusin', handleModalFocusIn);
     document.removeEventListener('focusout', handleModalFocusOut);
     document.removeEventListener('touchstart', handleModalTouchStart);
     document.removeEventListener('touchmove', handleModalTouchMove);
+    document.removeEventListener('wheel', handleModalWheel);
 
     getBackgroundRegions().forEach((el) => {
         el.inert = false;
     });
 
     const savedScrollY = state.lockedScrollY;
+    state.baseViewportHeight = 0;
+
     document.documentElement.classList.remove('modal-open');
     document.body.classList.remove('modal-open');
     document.documentElement.style.removeProperty('--scrollbar-comp');
-    document.documentElement.style.removeProperty('--scroll-lock-top');
-    document.documentElement.style.removeProperty('--scroll-lock-y');
 
-    window.scrollTo(0, savedScrollY);
+    if (Math.abs(window.scrollY - savedScrollY) > 1) {
+        window.scrollTo(0, savedScrollY);
+    }
+}
+
+function resetModalElementStyles(modalEl) {
+    if (!modalEl) return;
+    modalEl.classList.remove('is-keyboard-open');
+    delete modalEl.dataset.layout;
+    const panel = modalEl.querySelector('.modal-panel');
+    if (panel) {
+        panel.removeEventListener('scroll', handleModalPanelScroll);
+        panel.style.removeProperty('--panel-top');
+        panel.style.removeProperty('--panel-max-h');
+        delete panel.dataset.scrollTop;
+        delete panel.dataset.scrollBottom;
+    }
 }
 
 function openModalDialog(modalEl, { initialFocusEl = null } = {}) {
@@ -969,22 +1133,23 @@ function openModalDialog(modalEl, { initialFocusEl = null } = {}) {
         }
         lockPageForModal();
     } else if (prevModal !== modalEl) {
-        // Seamless modal-to-modal handoff without unlocking or jumping background scroll
         const activeEl = document.activeElement;
         if (activeEl && prevModal.contains(activeEl) && typeof activeEl.blur === 'function') {
             activeEl.blur();
         }
         prevModal.hidden = true;
-        prevModal.style.removeProperty('--vvh');
-        prevModal.style.removeProperty('--vv-top');
-        prevModal.style.removeProperty('--vv-bottom');
+        resetModalElementStyles(prevModal);
     }
 
     state.activeModalEl = modalEl;
     modalEl.hidden = false;
 
     const panel = modalEl.querySelector('.modal-panel');
-    if (panel) panel.scrollTop = 0;
+    if (panel) {
+        panel.scrollTop = 0;
+        panel.addEventListener('scroll', handleModalPanelScroll, { passive: true });
+        observeActiveModalPanel(panel);
+    }
 
     scheduleModalViewportSync(null);
     focusModalElement(modalEl, initialFocusEl);
@@ -999,9 +1164,7 @@ function closeModalDialog(modalEl, { restoreFocus = true, keepLock = false } = {
     }
 
     modalEl.hidden = true;
-    modalEl.style.removeProperty('--vvh');
-    modalEl.style.removeProperty('--vv-top');
-    modalEl.style.removeProperty('--vv-bottom');
+    resetModalElementStyles(modalEl);
 
     if (state.activeModalEl === modalEl) {
         state.activeModalEl = null;
@@ -1295,6 +1458,7 @@ function showRoomListView() {
 
     const panel = dom.roomManagerModal.querySelector('.modal-panel');
     if (panel) panel.scrollTop = 0;
+    if (!dom.roomManagerModal.hidden) requestModalLayout();
     if (!dom.roomManagerModal.hidden) {
         focusModalElement(dom.roomManagerModal, dom.addNewRoomBtn);
     }
@@ -1345,6 +1509,7 @@ function showRoomEditorView(room = null) {
 
     const panel = dom.roomManagerModal.querySelector('.modal-panel');
     if (panel) panel.scrollTop = 0;
+    if (!dom.roomManagerModal.hidden) requestModalLayout();
     focusModalElement(dom.roomManagerModal, dom.roomNameInput);
 }
 
