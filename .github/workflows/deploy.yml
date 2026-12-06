@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - master
   workflow_dispatch:
 
 permissions:
@@ -65,6 +66,10 @@ jobs:
             const output = `// Auto-generated during GitHub Actions deployment\nexport const FIREBASE_CONFIG = ${JSON.stringify(config, null, 2)};\n\nexport function isFirebaseConfigured() {\n  return Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId);\n}\n`;
             fs.writeFileSync("js/config/firebase-config.js", output, "utf8");
           '
+
+      - name: Verify generated config exists
+        run: |
+          test -s js/config/firebase-config.js || (echo "ERROR: firebase-config.js was not generated" && exit 1)
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5

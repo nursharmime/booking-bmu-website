@@ -879,17 +879,17 @@ function bindEvents() {
   // Proper offline-to-online recovery even when no remote document changes while offline
   window.addEventListener('offline', () => {
     state.isConnected = false;
-    setConnectionStatus('error', 'Luar Talian');
+    setConnectionStatus('error', 'Offline');
     dom.submitBtn.disabled = true;
   });
 
   window.addEventListener('online', () => {
     if (state.hasInitialLoad && !state.hasListenerError) {
       state.isConnected = true;
-      setConnectionStatus('online', 'Segerak Masa Nyata');
+      setConnectionStatus('online', 'Synced');
       updateAvailabilityAndClash();
     } else {
-      setConnectionStatus('connecting', 'Menyambung Semula...');
+      setConnectionStatus('connecting', 'Reconnecting...');
     }
   });
 }
@@ -919,7 +919,7 @@ function bootstrap() {
 
         setConnectionStatus(
           state.isConnected ? 'online' : 'error',
-          state.isConnected ? 'Segerak Masa Nyata' : 'Luar Talian'
+          state.isConnected ? 'Synced' : 'Offline'
         );
 
         // Auto-close Cancel Modal if another user/admin cancelled the target record
@@ -938,16 +938,16 @@ function bootstrap() {
       (err) => {
         state.isConnected = false;
         state.hasListenerError = true;
-        setConnectionStatus('error', 'Sambungan Terputus');
+        setConnectionStatus('error', 'Disconnected');
         dom.submitBtn.disabled = true;
         console.error('Firestore listener error:', err);
-        showToast('Gagal menyegerak pangkalan data. Semak sambungan atau polisi pelayan.', 'error');
+        showToast('Failed to synchronize the database. Check the connection or server policies.', 'error');
       }
     );
   } catch (err) {
     state.isConnected = false;
     state.hasListenerError = true;
-    setConnectionStatus('error', 'Belum Dikonfigurasi');
+    setConnectionStatus('error', 'Not Configured');
     dom.submitBtn.disabled = true;
     showToast(err.message, 'error');
   }
