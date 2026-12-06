@@ -36,9 +36,9 @@ export function normalizeEmail(value) {
 
 export function validateEmail(rawEmail) {
     const email = normalizeEmail(rawEmail);
-    if (!email) return { valid: false, message: 'Emel diperlukan.' };
+    if (!email) return { valid: false, message: 'Sila masukkan email.' };
     if (email.length > 120 || !EMAIL_REGEX.test(email)) {
-        return { valid: false, message: 'Format emel tidak sah.' };
+        return { valid: false, message: 'Format email tidak sah.' };
     }
     return { valid: true, value: email };
 }
@@ -52,17 +52,17 @@ export function validateSingleField(fieldId, rawValue) {
     const text = normalizeUpperText(rawValue);
     if (fieldId === 'namaPemohon') {
         if (!text) return { valid: false, message: 'Nama pemohon diperlukan.' };
-        if (text.length > 100) return { valid: false, message: 'Maksimum 100 aksara.' };
+        if (text.length > 100) return { valid: false, message: 'Maksimum 100 huruf.' };
         return { valid: true, value: text };
     }
     if (fieldId === 'jabatan') {
         if (!text) return { valid: false, message: 'Jabatan / unit diperlukan.' };
-        if (text.length > 100) return { valid: false, message: 'Maksimum 100 aksara.' };
+        if (text.length > 100) return { valid: false, message: 'Maksimum 100 huruf.' };
         return { valid: true, value: text };
     }
     if (fieldId === 'tujuan') {
         if (!text) return { valid: false, message: 'Tujuan mesyuarat diperlukan.' };
-        if (text.length > 160) return { valid: false, message: 'Maksimum 160 aksara.' };
+        if (text.length > 160) return { valid: false, message: 'Maksimum 160 huruf.' };
         return { valid: true, value: text };
     }
 
@@ -115,7 +115,7 @@ export function validateBookingInput(raw, room) {
     if (Number.isNaN(startMins) || startMins < roomStart || startMins >= roomEnd) {
         errors.masaMula = 'Pilih masa mula dalam waktu operasi bilik.';
     } else if (startMins % SLOT_STEP_MINS !== 0) {
-        errors.masaMula = 'Gunakan gandaan 30 minit.';
+        errors.masaMula = 'Gunakan slot 30 minit.';
     } else if (isValidDate && isRoomOpenOnDate(tarikh, room) && minStartForDate >= roomEnd) {
         errors.tarikhTempahan = 'Waktu tempahan hari ini telah tamat. Pilih tarikh lain.';
     } else if (startMins < minStartForDate) {
@@ -125,7 +125,7 @@ export function validateBookingInput(raw, room) {
     if (Number.isNaN(endMins) || endMins <= roomStart || endMins > roomEnd) {
         errors.masaTamat = 'Pilih masa tamat dalam waktu operasi bilik.';
     } else if (endMins % SLOT_STEP_MINS !== 0) {
-        errors.masaTamat = 'Gunakan gandaan 30 minit.';
+        errors.masaTamat = 'Gunakan slot 30 minit.';
     } else if (!Number.isNaN(startMins) && endMins <= startMins) {
         errors.masaTamat = 'Masa tamat mesti selepas masa mula.';
     } else if (
@@ -182,7 +182,7 @@ export function validateRoomInput(raw, existingRooms = [], editingRoomId = '') {
     const active = Boolean(raw.active);
 
     if (!name) errors.roomNameInput = 'Nama bilik diperlukan.';
-    if (!code || code.length < 2) errors.roomCodeInput = 'Masukkan kod ringkas (minimum 2 aksara).';
+    if (!code || code.length < 2) errors.roomCodeInput = 'Masukkan kod ringkas (min. 2 huruf).';
 
     const duplicateCode = existingRooms.some(
         (r) => !r.archived && r.id !== editingRoomId && r.code.toUpperCase() === code

@@ -1,21 +1,19 @@
 // Safe DOM rendering components for multi-room booking UI (zero innerHTML usage)
 import { createSvgIcon } from '../utils/icons.js';
 import {
-    OPERATING_START_MINS,
-    OPERATING_END_MINS,
-    SLOT_STEP_MINS,
     MALAY_DAY_LABELS,
-    formatRoomScheduleSummary,
-    getRoomDayWindow,
+    SLOT_STEP_MINS,
     formatAllowedDaysMY,
     formatDateLongMY,
     formatDateMY,
     formatDurationMY,
     formatGroupDateHeader,
     formatRoomHours,
+    formatRoomScheduleSummary,
     generateTimeOptions,
     getCurrentMinutesOfDay,
     getMinimumStartMinsForDate,
+    getRoomDayWindow,
     getTodayISO,
     hasTimeOverlap,
     isOngoingBooking,
@@ -172,7 +170,7 @@ export function syncEndTimeOptions(startSelect, endSelect, room, preferredEnd = 
     }
 }
 
-// Computes real-time room occupancy state for tabs and status strip
+// Computes real-time room occupancy state for hero cards and in-panel status strip
 export function getRoomLiveStatus(room, allBookings) {
     if (!room || !room.active || room.archived) {
         return { state: 'closed', reason: 'inactive', current: null, next: null };
@@ -199,56 +197,152 @@ export function getRoomLiveStatus(room, allBookings) {
     return { state: 'free', reason: 'available', current: null, next };
 }
 
-// Renders interactive multi-room switcher tabs with live occupancy dots
-export function renderRoomSwitcher({
-    wrapEl,
-    barEl,
+// Updates top-right hero KPI counters
+export function renderHeroStats({ freeRoomsEl, todayBookingsEl, rooms, allBookings, isLoading }) {
+    if (!freeRoomsEl || !todayBookingsEl) return;
+
+    if (isLoading) {
+        freeRoomsEl.textContent = '-';
+        todayBookingsEl.textContent = '-';
+        return;
+    }
+
+    const visibleRooms = rooms.filter((r) => !r.archived);
+    const visibleRoomIds = new Set(visibleRooms.map((r) => r.id));
+    const freeCount = visibleRooms.filter(
+        (room) => getRoomLiveStatus(room, allBookings).state === 'free'
+    ).length;
+
+    const todayISO = getTodayISO();
+    const todayBookingCount = allBookings.filter(
+        (b) => b.tarikh === todayISO && visibleRoomIds.has(b.roomId)
+    ).length;
+
+    freeRoomsEl.textContent = `${freeCount} / ${visibleRooms.length}`;
+    todayBookingsEl.textContent = String(todayBookingCount);
+}
+
+// Renders prominent visual room cards in the landing hero (clear affordance on desktop & mobile)
+export function renderRoomDirectoryCards({
+    gridEl,
+    hintEl,
     rooms,
     selectedRoomId,
     allBookings,
-    isAdminMode,
+    isLoading,
     onSelectRoom,
 }) {
+    if (!gridEl) return;
+    gridEl.replaceChildren();
+
+    if (isLoading) {
+        for (let i = 0; i < 2; i += 1) {
+            const sk = document.createElement('div');
+            sk.className = 'skeleton room-card-skeleton';
+            gridEl.appendChild(sk);
+        }
+        return;
+    }
+
     const visibleRooms = rooms.filter((r) => !r.archived);
-    const shouldShow = visibleRooms.length > 1 || isAdminMode;
-    wrapEl.hidden = !shouldShow;
-    barEl.replaceChildren();
+    if (hintEl) {
+        hintEl.textContent =
+            visibleRooms.length > 1
+                ? `${visibleRooms.length} ruang tersedia · Klik mana-mana kad untuk tukar borang & jadual`
+                : 'Ruang aktif sedia untuk booking';
+    }
 
-    if (!shouldShow) return;
-
+    const todayISO = getTodayISO();
     const fragment = document.createDocumentFragment();
 
     for (const room of visibleRooms) {
         const live = getRoomLiveStatus(room, allBookings);
-        const isActive = room.id === selectedRoomId;
+        const isSelected = room.id === selectedRoomId;
 
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'room-tab';
-        btn.setAttribute('role', 'tab');
-        btn.setAttribute('aria-selected', String(isActive));
-        btn.dataset.status = live.state;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'room-card';
+        card.setAttribute('role', 'tab');
+        card.setAttribute('aria-selected', String(isSelected));
+        if (isSelected) card.classList.add('is-selected');
+        if (!room.active) card.classList.add('is-closed-room');
 
-        if (isActive) btn.classList.add('is-active');
-        if (!room.active) btn.classList.add('is-closed-room');
+        // Top row: short room code + live availability badge
+        const topRow = document.createElement('div');
+        topRow.className = 'room-card-top';
+
+        const codeBadge = document.createElement('span');
+        codeBadge.className = 'room-card-code';
+        codeBadge.textContent = room.code;
+
+        const liveBadge = document.createElement('span');
+        liveBadge.className = 'room-card-live';
+        liveBadge.dataset.status = live.state;
 
         const dot = document.createElement('span');
-        dot.className = 'room-tab-dot';
+        dot.className = 'room-card-dot';
         dot.setAttribute('aria-hidden', 'true');
 
-        const nameSpan = document.createElement('span');
-        nameSpan.textContent = room.name;
+        const liveLabel = document.createElement('span');
+        if (live.reason === 'inactive') {
+            liveLabel.textContent = 'Tutup Sementara';
+        } else if (live.reason === 'closed_day') {
+            liveLabel.textContent = 'Tutup Hari Ini';
+        } else if (live.reason === 'after_hours') {
+            liveLabel.textContent = 'Luar Waktu Operasi';
+        } else if (live.state === 'occupied' && live.current) {
+            liveLabel.textContent = `Digunakan · hingga ${live.current.masaTamat}`;
+        } else {
+            liveLabel.textContent = 'Tersedia Sekarang';
+        }
 
-        const codeSpan = document.createElement('span');
-        codeSpan.className = 'room-tab-code';
-        codeSpan.textContent = !room.active ? 'DITUTUP' : room.code;
+        liveBadge.append(dot, liveLabel);
+        topRow.append(codeBadge, liveBadge);
 
-        btn.append(dot, nameSpan, codeSpan);
-        btn.addEventListener('click', () => onSelectRoom(room.id));
-        fragment.appendChild(btn);
+        // Room title & details
+        const nameEl = document.createElement('div');
+        nameEl.className = 'room-card-name';
+        nameEl.textContent = room.name;
+
+        const metaParts = [];
+        if (room.location) metaParts.push(room.location);
+        metaParts.push(`Kapasiti ${room.capacity} orang`);
+        if (room.maxDurationMins > 0) {
+            metaParts.push(`Max ${formatDurationMY(room.maxDurationMins)}`);
+        }
+
+        const metaEl = document.createElement('div');
+        metaEl.className = 'room-card-meta';
+        metaEl.textContent = metaParts.join(' · ');
+
+        // Footer: today's hours + clear selection state cue
+        const footer = document.createElement('div');
+        footer.className = 'room-card-footer';
+
+        const hoursEl = document.createElement('span');
+        hoursEl.className = 'room-card-hours';
+        hoursEl.textContent = isRoomOpenOnDate(todayISO, room)
+            ? formatRoomHours(room, todayISO)
+            : formatAllowedDaysMY(room.allowedDays);
+
+        const ctaEl = document.createElement('span');
+        ctaEl.className = 'room-card-cta';
+        if (isSelected) {
+            ctaEl.appendChild(createSvgIcon('checkCircle', 13));
+            const label = document.createElement('span');
+            label.textContent = 'Dipilih';
+            ctaEl.appendChild(label);
+        } else {
+            ctaEl.textContent = 'Pilih Bilik →';
+        }
+
+        footer.append(hoursEl, ctaEl);
+        card.append(topRow, nameEl, metaEl, footer);
+        card.addEventListener('click', () => onSelectRoom(room.id));
+        fragment.appendChild(card);
     }
 
-    barEl.appendChild(fragment);
+    gridEl.appendChild(fragment);
 }
 
 // Shimmer skeleton for the dynamic-hours slot grid during initial Firestore load
@@ -260,7 +354,7 @@ export function renderSlotTimelineSkeleton(gridEl, dateLabelEl, summaryEl, selec
     gridEl.style.setProperty('--timeline-cols', String(Math.min(Math.max(totalHours, 4), 12)));
 
     dateLabelEl.textContent = formatDateLongMY(selectedDate);
-    summaryEl.textContent = 'Memuatkan ketersediaan slot...';
+    summaryEl.textContent = 'Loading slot masa...';
     gridEl.replaceChildren();
 
     for (let hourMins = firstHour; hourMins < lastHour; hourMins += 60) {
@@ -311,16 +405,16 @@ export function renderBookingListSkeleton(containerEl) {
     }
 }
 
-// Live room occupancy indicator for the currently selected room
+// Live room occupancy indicator inside the booking card
 export function renderRoomStatus({ indicatorEl, primaryEl, secondaryEl, hoursTagEl, room, bookings, isLoading }) {
     if (hoursTagEl && room) {
-        const limitText = room.maxDurationMins > 0 ? ` · Had ${formatDurationMY(room.maxDurationMins)}` : '';
+        const limitText = room.maxDurationMins > 0 ? ` · Max ${formatDurationMY(room.maxDurationMins)}` : '';
         hoursTagEl.textContent = `${formatRoomScheduleSummary(room)}${limitText}`;
     }
 
     if (isLoading) {
         indicatorEl.dataset.state = 'loading';
-        primaryEl.textContent = 'Menyemak status bilik...';
+        primaryEl.textContent = 'Checking status bilik...';
         secondaryEl.textContent = '';
         return;
     }
@@ -329,20 +423,20 @@ export function renderRoomStatus({ indicatorEl, primaryEl, secondaryEl, hoursTag
     indicatorEl.dataset.state = live.state;
 
     if (live.reason === 'inactive') {
-        primaryEl.textContent = 'Ditutup Sementara';
-        secondaryEl.textContent = '· Bilik tidak dibuka untuk tempahan buat masa ini';
+        primaryEl.textContent = 'Tutup Sementara';
+        secondaryEl.textContent = '· Bilik ditutup buat sementara waktu';
         return;
     }
 
     if (live.reason === 'closed_day') {
         primaryEl.textContent = 'Tidak Beroperasi Hari Ini';
-        secondaryEl.textContent = `· Hari operasi: ${formatAllowedDaysMY(room.allowedDays)}`;
+        secondaryEl.textContent = `· Hari buka: ${formatAllowedDaysMY(room.allowedDays)}`;
         return;
     }
 
     if (live.reason === 'after_hours') {
-        primaryEl.textContent = 'Di Luar Waktu Operasi';
-        secondaryEl.textContent = '· Tempahan untuk hari berikutnya dibuka 24 jam';
+        primaryEl.textContent = 'Luar Waktu Operasi';
+        secondaryEl.textContent = '· Boleh book untuk hari seterusnya 24 jam';
         return;
     }
 
@@ -354,11 +448,11 @@ export function renderRoomStatus({ indicatorEl, primaryEl, secondaryEl, hoursTag
 
     primaryEl.textContent = 'Tersedia Sekarang';
     secondaryEl.textContent = live.next
-        ? `· Mesyuarat seterusnya pada ${live.next.masaMula}`
-        : '· Tiada mesyuarat dijadualkan hari ini';
+        ? `· Booking seterusnya jam ${live.next.masaMula}`
+        : '· Tiada booking lagi hari ini';
 }
 
-// Renders auto-scaling hourly columns with clickable 30-minute slot buttons
+// Renders auto-scaling hourly columns with self-labeling 00 / 30 clickable slot buttons
 export function renderSlotTimeline({
     gridEl,
     dateLabelEl,
@@ -429,26 +523,26 @@ export function renderSlotTimeline({
             if (outOfWindow) {
                 btn.classList.add('is-past');
                 btn.disabled = true;
-                statusLabel = 'Di luar waktu operasi bilik';
+                statusLabel = 'Luar waktu operasi bilik';
             } else if (isBusy && isPicked) {
                 btn.classList.add('is-clash');
                 btn.disabled = true;
-                statusLabel = `Bertindih dengan ${bookedBy.nama}`;
+                statusLabel = `Clash dengan ${bookedBy.nama}`;
             } else if (isPicked) {
                 btn.classList.add('is-selected');
                 statusLabel = 'Pilihan anda (klik untuk mula di sini)';
             } else if (isBusy) {
                 btn.classList.add('is-busy');
                 btn.disabled = true;
-                statusLabel = `Ditempah oleh ${bookedBy.nama} (${bookedBy.masaMula} – ${bookedBy.masaTamat})`;
+                statusLabel = `Booked oleh ${bookedBy.nama} (${bookedBy.masaMula} – ${bookedBy.masaTamat})`;
             } else if (isPast) {
                 btn.classList.add('is-past');
                 btn.disabled = true;
                 statusLabel = closedReason === 'inactive'
-                    ? 'Bilik ditutup sementara'
+                    ? 'Bilik tutup sementara'
                     : closedReason === 'closed_day'
-                        ? 'Bilik tidak beroperasi pada hari ini'
-                        : 'Waktu telah berlalu';
+                        ? 'Bilik tidak beroperasi hari ini'
+                        : 'Masa sudah lepas';
             } else {
                 btn.classList.add('is-free');
             }
@@ -468,21 +562,21 @@ export function renderSlotTimeline({
     }
 
     if (closedReason === 'inactive') {
-        summaryEl.textContent = 'Bilik ini ditutup sementara untuk penyelenggaraan.';
+        summaryEl.textContent = 'Bilik ini ditutup sementara untuk maintenance.';
     } else if (closedReason === 'closed_day') {
-        summaryEl.textContent = `Bilik tidak beroperasi pada hari ini (${formatAllowedDaysMY(room.allowedDays)}).`;
+        summaryEl.textContent = `Bilik tidak beroperasi hari ini (${formatAllowedDaysMY(room.allowedDays)}).`;
     } else if (closedReason === 'day_ended') {
-        summaryEl.textContent = 'Waktu tempahan hari ini telah tamat. Pilih tarikh lain.';
+        summaryEl.textContent = 'Waktu booking hari ini sudah tamat. Pilih tarikh lain.';
     } else if (availableSubSlots === 0) {
-        summaryEl.textContent = 'Penuh. Tiada slot kosong berbaki pada tarikh ini.';
+        summaryEl.textContent = 'Full. Tiada slot kosong lagi pada tarikh ini.';
     } else if (bookingsOnDate.length === 0) {
-        summaryEl.textContent = `Semua ${availableSubSlots} slot (30 min) masih kosong pada tarikh ini.`;
+        summaryEl.textContent = `Klik petak kosong (00/30) untuk pilih masa · ${availableSubSlots} slot tersedia.`;
     } else {
-        summaryEl.textContent = `${bookingsOnDate.length} tempahan aktif · ${availableSubSlots}/${totalSubSlots} slot (30 min) masih kosong.`;
+        summaryEl.textContent = `${bookingsOnDate.length} booking aktif · ${availableSubSlots}/${totalSubSlots} slot (30 min) masih kosong.`;
     }
 }
 
-// Updates the live summary / conflict strip directly above the submit button
+// Updates the live summary / conflict banner inside Step 2
 export function renderBookingPreview({
     stripEl,
     iconEl,
@@ -501,35 +595,35 @@ export function renderBookingPreview({
 
     if (stateType === 'inactive') {
         iconEl.appendChild(createSvgIcon('alertCircle', 16));
-        textEl.textContent = `${room?.name || 'Bilik ini'} ditutup sementara untuk tempahan.`;
+        textEl.textContent = `${room?.name || 'Bilik ini'} ditutup sementara untuk booking.`;
         return;
     }
 
     if (stateType === 'closed_day') {
         iconEl.appendChild(createSvgIcon('alertCircle', 16));
-        textEl.textContent = `Bilik tidak beroperasi pada tarikh ini (${formatAllowedDaysMY(room?.allowedDays)}).`;
+        textEl.textContent = `Bilik tidak buka pada tarikh ini (${formatAllowedDaysMY(room?.allowedDays)}).`;
         return;
     }
 
     if (stateType === 'closed') {
         iconEl.appendChild(createSvgIcon('alertCircle', 16));
-        textEl.textContent = 'Waktu tempahan hari ini telah tamat. Sila pilih tarikh lain.';
+        textEl.textContent = 'Waktu booking hari ini sudah tamat. Sila pilih tarikh lain.';
         return;
     }
 
     if (stateType === 'clash' && conflictBooking) {
         iconEl.appendChild(createSvgIcon('alertCircle', 16));
-        textEl.textContent = `Bertindih dengan ${conflictBooking.nama} (${conflictBooking.masaMula} – ${conflictBooking.masaTamat}).`;
+        textEl.textContent = `Clash dengan ${conflictBooking.nama} (${conflictBooking.masaMula} – ${conflictBooking.masaTamat}). Pilih masa lain.`;
         return;
     }
 
     iconEl.appendChild(createSvgIcon('checkCircle', 16));
     const durationLabel = formatDurationMY(durationMins);
     const roomPrefix = room?.code ? `${room.code} · ` : '';
-    textEl.textContent = `${roomPrefix}${formatDateLongMY(selectedDate)}, ${startStr} – ${endStr} (${durationLabel})`;
+    textEl.textContent = `Slot kosong · ${roomPrefix}${formatDateLongMY(selectedDate)}, ${startStr} – ${endStr} (${durationLabel})`;
 }
 
-// Renders bookings grouped by Malay relative date headers with optional room tag
+// Renders time-first scannable booking cards grouped by Malay relative date headers
 export function renderBookingList(
     containerEl,
     bookings,
@@ -554,11 +648,11 @@ export function renderBookingList(
 
         const msg = document.createElement('p');
         if (hasSearch) {
-            msg.textContent = 'Tiada rekod tempahan sepadan dengan carian anda.';
+            msg.textContent = 'Tiada booking yang match dengan carian anda.';
         } else if (activeFilter === 'today') {
-            msg.textContent = 'Tiada tempahan hari ini — bilik kosong sepanjang hari.';
+            msg.textContent = 'Tiada booking hari ini — bilik kosong sepanjang hari.';
         } else {
-            msg.textContent = 'Tiada rekod tempahan buat masa ini.';
+            msg.textContent = 'Belum ada rekod booking buat masa ini.';
         }
         empty.appendChild(msg);
 
@@ -566,7 +660,7 @@ export function renderBookingList(
             const resetBtn = document.createElement('button');
             resetBtn.type = 'button';
             resetBtn.className = 'btn btn-secondary empty-action-btn';
-            resetBtn.textContent = 'Papar Semua Rekod';
+            resetBtn.textContent = 'Tunjuk Semua Booking';
             resetBtn.addEventListener('click', onResetView);
             empty.appendChild(resetBtn);
         }
@@ -599,7 +693,7 @@ export function renderBookingList(
 
         const dateCount = document.createElement('span');
         dateCount.className = 'date-group-count';
-        dateCount.textContent = `${items.length} tempahan`;
+        dateCount.textContent = `${items.length} booking`;
 
         header.append(dateTitle, dateCount);
         section.appendChild(header);
@@ -628,7 +722,7 @@ export function renderBookingList(
             const body = document.createElement('div');
             body.className = 'booking-body';
 
-            // Primary scan anchor: Time slot + room/live badges
+            // Primary scan anchor: time range + room/live badges
             const timeRow = document.createElement('div');
             timeRow.className = 'booking-time-row';
 
@@ -681,8 +775,8 @@ export function renderBookingList(
             const cancelBtn = document.createElement('button');
             cancelBtn.type = 'button';
             cancelBtn.className = 'cancel-action-btn';
-            cancelBtn.title = isAdminMode ? 'Batalkan tempahan (Pentadbir)' : 'Batalkan tempahan';
-            cancelBtn.setAttribute('aria-label', `Batalkan tempahan ${item.nama}`);
+            cancelBtn.title = isAdminMode ? 'Batalkan booking (Admin)' : 'Batalkan booking';
+            cancelBtn.setAttribute('aria-label', `Batalkan booking ${item.nama}`);
             cancelBtn.appendChild(createSvgIcon('trash', 13));
             const btnLabel = document.createElement('span');
             btnLabel.textContent = 'Batal';
@@ -718,7 +812,7 @@ export function renderCancelSummary(containerEl, booking, roomMap = new Map()) {
     containerEl.append(title, detail, purpose);
 }
 
-// Renders the Admin Room Management directory with Edit and QR quick actions
+// Renders the Admin Room Directory with Edit and QR quick actions
 export function renderAdminRoomList({ containerEl, countEl, rooms, onEditRoom, onOpenQr }) {
     const visibleRooms = rooms.filter((r) => !r.archived);
     const openCount = visibleRooms.filter((r) => r.active).length;
@@ -751,7 +845,7 @@ export function renderAdminRoomList({ containerEl, countEl, rooms, onEditRoom, o
         status.className = 'admin-room-status';
         if (!room.active) {
             status.classList.add('is-paused');
-            status.textContent = 'Ditutup';
+            status.textContent = 'Tutup';
         } else {
             status.textContent = 'Aktif';
         }
@@ -763,7 +857,7 @@ export function renderAdminRoomList({ containerEl, countEl, rooms, onEditRoom, o
             `Kapasiti ${room.capacity}`,
         ];
         if (room.maxDurationMins > 0) {
-            metaParts.push(`Had ${formatDurationMY(room.maxDurationMins)}`);
+            metaParts.push(`Max ${formatDurationMY(room.maxDurationMins)}`);
         }
         if (room.location) {
             metaParts.push(room.location);
@@ -792,7 +886,7 @@ export function renderAdminRoomList({ containerEl, countEl, rooms, onEditRoom, o
         editBtn.className = 'btn btn-secondary btn-sm';
         editBtn.appendChild(createSvgIcon('edit', 14));
         const editLabel = document.createElement('span');
-        editLabel.textContent = 'Ubah';
+        editLabel.textContent = 'Edit';
         editBtn.appendChild(editLabel);
         editBtn.addEventListener('click', () => onEditRoom(room));
 
@@ -852,7 +946,7 @@ export function renderRoomDayOverridesEditor({
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.checked = isCustom;
-        checkbox.setAttribute('aria-label', `Tetapkan waktu khas untuk ${dayMeta?.long || dayKey}`);
+        checkbox.setAttribute('aria-label', `Set waktu khas untuk ${dayMeta?.long || dayKey}`);
         checkbox.addEventListener('change', () => onToggleDay(dayKey, checkbox.checked));
 
         const dayText = document.createElement('span');
@@ -864,7 +958,7 @@ export function renderRoomDayOverridesEditor({
         if (!isCustom) {
             const note = document.createElement('span');
             note.className = 'override-default-note';
-            note.textContent = `Ikut asal (${defaultStartStr} – ${defaultEndStr})`;
+            note.textContent = `Ikut waktu biasa (${defaultStartStr} – ${defaultEndStr})`;
             row.appendChild(note);
         } else {
             const timesWrap = document.createElement('div');

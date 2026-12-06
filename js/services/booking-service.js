@@ -58,7 +58,7 @@ export class BookingError extends Error {
 
 export function initDatabase() {
     if (!isFirebaseConfigured()) {
-        throw new BookingError('CONFIG_MISSING', 'Konfigurasi Firebase belum tersedia.');
+        throw new BookingError('CONFIG_MISSING', 'Firebase config belum diset.');
     }
 
     if (!db) {
@@ -189,9 +189,9 @@ export async function verifyAdminPin(rawPin) {
         return pinHash;
     } catch (err) {
         if (err?.code === 'permission-denied') {
-            throw new BookingError('INVALID_PIN', 'PIN pentadbir tidak sah.');
+            throw new BookingError('INVALID_PIN', 'Admin PIN salah.');
         }
-        throw new BookingError('NETWORK_ERROR', 'Gagal mengesahkan PIN. Semak sambungan internet.');
+        throw new BookingError('NETWORK_ERROR', 'Gagal verify PIN. Sila check internet anda.');
     }
 }
 
@@ -240,10 +240,10 @@ export async function saveRoomAsAdmin(roomPayload, adminPinHash) {
         if (err?.code === 'permission-denied') {
             throw new BookingError(
                 'ADMIN_UNAUTHORIZED',
-                'Sesi pentadbir tidak sah atau data bilik melanggar polisi pelayan.'
+                'Sesi Admin tamat atau maklumat bilik tidak sah.'
             );
         }
-        throw new BookingError('NETWORK_ERROR', 'Gagal menyimpan maklumat bilik. Sila cuba semula.');
+        throw new BookingError('NETWORK_ERROR', 'Gagal save maklumat bilik. Sila cuba lagi.');
     }
 }
 
@@ -296,10 +296,10 @@ export async function archiveRoomAsAdmin(room, adminPinHash) {
         if (err?.code === 'permission-denied') {
             throw new BookingError(
                 'ADMIN_UNAUTHORIZED',
-                'Sesi pentadbir tidak sah atau PIN telah ditukar. Sila log masuk semula.'
+                'Sesi Admin tamat atau PIN telah ditukar. Sila login semula.'
             );
         }
-        throw new BookingError('NETWORK_ERROR', 'Gagal mengarkibkan bilik. Sila cuba semula.');
+        throw new BookingError('NETWORK_ERROR', 'Gagal archive bilik. Sila cuba lagi.');
     }
 }
 
@@ -325,7 +325,7 @@ export async function createBooking(payload) {
             if (hasClash) {
                 throw new BookingError(
                     'SLOT_CLASH',
-                    'Slot masa baru sahaja ditempah oleh pengguna lain. Sila pilih waktu berbeza.'
+                    'Slot ini baru saja dibook oleh orang lain. Sila pilih masa lain.'
                 );
             }
 
@@ -367,10 +367,10 @@ export async function createBooking(payload) {
         if (err?.code === 'permission-denied') {
             throw new BookingError(
                 'PERMISSION_DENIED',
-                'Tempahan ditolak. Semak waktu operasi atau status bilik.'
+                'Booking ditolak server. Semak waktu operasi atau status bilik.'
             );
         }
-        throw new BookingError('NETWORK_ERROR', 'Gagal menyimpan tempahan. Semak sambungan internet anda.');
+        throw new BookingError('NETWORK_ERROR', 'Gagal save booking. Sila check internet anda.');
     }
 }
 
@@ -385,12 +385,12 @@ export async function cancelBookingAsUser(bookingId, rawEmail) {
         await runTransaction(firestore, async (tx) => {
             const bookingSnap = await tx.get(bookingRef);
             if (!bookingSnap.exists()) {
-                throw new BookingError('NOT_FOUND', 'Rekod tempahan tidak lagi wujud.');
+                throw new BookingError('NOT_FOUND', 'Rekod booking tidak dijumpai.');
             }
 
             const bookingData = bookingSnap.data();
             if (bookingData.status !== 'active') {
-                throw new BookingError('ALREADY_CANCELLED', 'Tempahan ini telah dibatalkan sebelumnya.');
+                throw new BookingError('ALREADY_CANCELLED', 'Booking ini sudah dibatalkan sebelum ini.');
             }
 
             const roomId = bookingData.roomId || DEFAULT_BMU_ROOM.id;
@@ -430,10 +430,10 @@ export async function cancelBookingAsUser(bookingId, rawEmail) {
         if (err?.code === 'permission-denied') {
             throw new BookingError(
                 'EMAIL_MISMATCH',
-                'Akses ditolak. Emel tidak sepadan dengan emel pendaftar asal.'
+                'Email tidak sama dengan email asal booking ini.'
             );
         }
-        throw new BookingError('NETWORK_ERROR', 'Gagal membatalkan tempahan. Sila cuba semula.');
+        throw new BookingError('NETWORK_ERROR', 'Gagal batalkan booking. Sila cuba lagi.');
     }
 }
 
@@ -448,12 +448,12 @@ export async function cancelBookingAsAdmin(bookingId, adminPinHash, rawReason = 
         await runTransaction(firestore, async (tx) => {
             const bookingSnap = await tx.get(bookingRef);
             if (!bookingSnap.exists()) {
-                throw new BookingError('NOT_FOUND', 'Rekod tempahan tidak lagi wujud.');
+                throw new BookingError('NOT_FOUND', 'Rekod booking tidak dijumpai.');
             }
 
             const bookingData = bookingSnap.data();
             if (bookingData.status !== 'active') {
-                throw new BookingError('ALREADY_CANCELLED', 'Tempahan ini telah dibatalkan sebelumnya.');
+                throw new BookingError('ALREADY_CANCELLED', 'Booking ini sudah dibatalkan sebelum ini.');
             }
 
             const roomId = bookingData.roomId || DEFAULT_BMU_ROOM.id;
@@ -494,9 +494,9 @@ export async function cancelBookingAsAdmin(bookingId, adminPinHash, rawReason = 
         if (err?.code === 'permission-denied') {
             throw new BookingError(
                 'ADMIN_UNAUTHORIZED',
-                'Sesi pentadbir tidak sah atau PIN telah ditukar. Sila log masuk semula.'
+                'Sesi Admin tamat atau PIN telah ditukar. Sila login semula.'
             );
         }
-        throw new BookingError('NETWORK_ERROR', 'Gagal membatalkan tempahan. Sila cuba semula.');
+        throw new BookingError('NETWORK_ERROR', 'Gagal batalkan booking. Sila cuba lagi.');
     }
 }

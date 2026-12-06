@@ -1,4 +1,4 @@
-// Main application controller for Multi-Room Booking System & QR Studio
+// Main application controller for Multi-Room Booking Portal & QR Studio
 import {
     BookingError,
     DEFAULT_BMU_ROOM,
@@ -21,16 +21,14 @@ import {
     isLocalhostUrl,
 } from './utils/qr.js';
 import {
-    OPERATING_END_MINS,
     SLOT_STEP_MINS,
-    formatAllowedDaysMY,
     formatDateMY,
     formatRoomHours,
     formatRoomScheduleSummary,
-    getRoomDayWindow,
     getDefaultBookingDateISO,
     getMaxBookingDateISO,
     getMinimumStartMinsForDate,
+    getRoomDayWindow,
     getTodayISO,
     getTomorrowISO,
     hasTimeOverlap,
@@ -48,13 +46,14 @@ import {
     populateRoomEditorTimeSelects,
     populateTimeSelects,
     renderAdminRoomList,
-    renderRoomDayOverridesEditor,
     renderBookingList,
     renderBookingListSkeleton,
     renderBookingPreview,
     renderCancelSummary,
+    renderHeroStats,
+    renderRoomDayOverridesEditor,
+    renderRoomDirectoryCards,
     renderRoomStatus,
-    renderRoomSwitcher,
     renderSlotTimeline,
     renderSlotTimelineSkeleton,
     syncEndTimeOptions,
@@ -159,6 +158,7 @@ const state = {
     hasInitialLoad: false,
     hasListenerError: false,
     lastKnownToday: getTodayISO(),
+    mobileView: 'form',
     filter: 'upcoming',
     roomScope: 'current',
     searchQuery: '',
@@ -183,9 +183,16 @@ const state = {
 
 const dom = {
     brandRoomSub: document.getElementById('brandRoomSub'),
+    heroFreeRoomsCount: document.getElementById('heroFreeRoomsCount'),
+    heroTodayBookingsCount: document.getElementById('heroTodayBookingsCount'),
+    roomDirectoryHint: document.getElementById('roomDirectoryHint'),
+    roomCardsGrid: document.getElementById('roomCardsGrid'),
+    mobileTabBtns: document.querySelectorAll('.mobile-tab'),
+    mobileScheduleBadge: document.getElementById('mobileScheduleBadge'),
+    workspaceGrid: document.getElementById('workspaceGrid'),
+    bookingPanel: document.getElementById('bookingPanel'),
+    formRoomBadge: document.getElementById('formRoomBadge'),
     formRoomSubtitle: document.getElementById('formRoomSubtitle'),
-    roomSwitcherWrap: document.getElementById('roomSwitcherWrap'),
-    roomSwitcherBar: document.getElementById('roomSwitcherBar'),
     roomHoursTag: document.getElementById('roomHoursTag'),
     form: document.getElementById('bookingForm'),
     nama: document.getElementById('namaPemohon'),
@@ -313,6 +320,11 @@ function getSelectedRoom() {
     );
 }
 
+function getIdleSubmitLabel() {
+    const room = getSelectedRoom();
+    return `Sahkan Booking · ${room.code}`;
+}
+
 function getBookingsByRoomAndDate(roomId, isoDate) {
     return state.bookings.filter((b) => b.roomId === roomId && b.tarikh === isoDate);
 }
@@ -347,6 +359,16 @@ function getFilteredBookings() {
     });
 }
 
+function setMobileView(view) {
+    state.mobileView = view === 'schedule' ? 'schedule' : 'form';
+    dom.workspaceGrid.dataset.mobileView = state.mobileView;
+    dom.mobileTabBtns.forEach((btn) => {
+        const active = btn.dataset.mobileView === state.mobileView;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', String(active));
+    });
+}
+
 function setActiveFilter(nextFilter) {
     state.filter = nextFilter;
     dom.filterButtons.forEach((btn) => {
@@ -367,32 +389,48 @@ function updateRoomHeadings() {
     const room = getSelectedRoom();
     const roomDisplay = `${room.name} (${room.code})`;
     dom.brandRoomSub.textContent = room.location ? `${roomDisplay} · ${room.location}` : roomDisplay;
-    dom.formRoomSubtitle.textContent = `${roomDisplay} · Kapasiti ${room.capacity} orang`;
+    dom.formRoomBadge.textContent = room.code;
+    dom.formRoomSubtitle.textContent = room.location
+        ? `${room.name} · ${room.location} · Kapasiti ${room.capacity} orang`
+        : `${room.name} · Kapasiti ${room.capacity} orang`;
     document.title = `Tempahan · ${room.code}`;
+
+    if (!state.isSubmitting) {
+        dom.submitBtnText.textContent = getIdleSubmitLabel();
+    }
 }
 
-function updateRoomSwitcherView() {
-    renderRoomSwitcher({
-        wrapEl: dom.roomSwitcherWrap,
-        barEl: dom.roomSwitcherBar,
+function updateHeroDirectoryView() {
+    const isLoading = !state.hasInitialLoad && !state.hasRoomsLoaded;
+
+    renderHeroStats({
+        freeRoomsEl: dom.heroFreeRoomsCount,
+        todayBookingsEl: dom.heroTodayBookingsCount,
+        rooms: state.rooms,
+        allBookings: state.bookings,
+        isLoading: !state.hasInitialLoad,
+    });
+
+    renderRoomDirectoryCards({
+        gridEl: dom.roomCardsGrid,
+        hintEl: dom.roomDirectoryHint,
         rooms: state.rooms,
         selectedRoomId: state.selectedRoomId,
         allBookings: state.bookings,
-        isAdminMode: isAdminActive(),
-        onSelectRoom: (roomId) => selectRoom(roomId, { syncUrl: true }),
+        isLoading,
+        onSelectRoom: (roomId) => selectRoom(roomId, { syncUrl: true, scrollOnMobile: true }),
     });
 
     const multiRoom = getVisibleRooms().length > 1;
     dom.scheduleScopeRow.hidden = !multiRoom;
 }
 
-function selectRoom(roomId, { syncUrl = true, announce = false } = {}) {
+function selectRoom(roomId, { syncUrl = true, scrollOnMobile = false } = {}) {
+    if (state.isSubmitting) return;
     const target = state.roomMap.get(roomId);
     if (!target || target.archived) return;
 
-    const changed = state.selectedRoomId !== target.id;
     state.selectedRoomId = target.id;
-
     if (syncUrl) {
         updateUrlRoomParam(target.id);
     }
@@ -404,13 +442,15 @@ function selectRoom(roomId, { syncUrl = true, announce = false } = {}) {
     populateTimeSelects(dom.masaMula, dom.masaTamat, target, dom.tarikh.value);
 
     updateRoomHeadings();
-    updateRoomSwitcherView();
+    updateHeroDirectoryView();
     updateRoomStatusView();
     updateAvailabilityAndClash();
     updateScheduleView();
 
-    if (announce && changed) {
-        showToast(`Ruang dipilih: ${target.name}`, 'info');
+    // Guide mobile users smoothly to the booking panel after tapping a room card
+    if (scrollOnMobile && window.matchMedia('(max-width: 960px)').matches) {
+        setMobileView('form');
+        dom.bookingPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 }
 
@@ -483,7 +523,11 @@ function updateScheduleView({ scrollToHighlighted = false } = {}) {
     }
 
     const visible = getFilteredBookings();
-    dom.totalCountBadge.textContent = String(visible.length);
+    const countStr = String(visible.length);
+    dom.totalCountBadge.textContent = countStr;
+    if (dom.mobileScheduleBadge) {
+        dom.mobileScheduleBadge.textContent = countStr;
+    }
 
     const visibleRooms = getVisibleRooms();
     const showRoomBadge = visibleRooms.length > 1 && state.roomScope === 'all';
@@ -651,7 +695,7 @@ function updateAvailabilityAndClash() {
 function setPinVisibility(visible) {
     dom.adminPinInput.type = visible ? 'text' : 'password';
     dom.togglePinVisibilityBtn.setAttribute('aria-pressed', String(visible));
-    dom.togglePinVisibilityBtn.setAttribute('aria-label', visible ? 'Sembunyikan PIN' : 'Papar PIN');
+    dom.togglePinVisibilityBtn.setAttribute('aria-label', visible ? 'Hide PIN' : 'Show PIN');
     dom.togglePinVisibilityBtn.replaceChildren(createSvgIcon(visible ? 'eyeOff' : 'eye', 16));
 }
 
@@ -659,7 +703,7 @@ function resetAdminIdleTimer() {
     if (!isAdminActive()) return;
     window.clearTimeout(state.adminIdleTimerId);
     state.adminIdleTimerId = window.setTimeout(() => {
-        deactivateAdminMode('Sesi pentadbir dikunci secara automatik selepas tiada aktiviti.');
+        deactivateAdminMode('Admin Mode auto-lock sebab lama tiada aktiviti.');
     }, ADMIN_IDLE_TIMEOUT_MS);
 }
 
@@ -673,12 +717,12 @@ function activateAdminMode(verifiedPinHash) {
     dom.adminToggleLabel.textContent = 'Admin Aktif';
 
     resetAdminIdleTimer();
-    updateRoomSwitcherView();
+    updateHeroDirectoryView();
     updateScheduleView();
-    showToast('Mod Pentadbir diaktifkan.', 'success');
+    showToast('Admin Mode aktif.', 'success');
 }
 
-function deactivateAdminMode(toastMessage = 'Sesi pentadbir telah dikunci.') {
+function deactivateAdminMode(toastMessage = 'Admin Mode telah dikunci.') {
     window.clearTimeout(state.adminIdleTimerId);
     state.adminIdleTimerId = null;
     state.adminPinHash = null;
@@ -691,7 +735,7 @@ function deactivateAdminMode(toastMessage = 'Sesi pentadbir telah dikunci.') {
     if (!dom.roomManagerModal.hidden) closeRoomManagerModal();
     if (!dom.qrModal.hidden) closeQrModal();
 
-    updateRoomSwitcherView();
+    updateHeroDirectoryView();
     updateScheduleView();
     if (toastMessage) {
         showToast(toastMessage, 'info');
@@ -700,7 +744,7 @@ function deactivateAdminMode(toastMessage = 'Sesi pentadbir telah dikunci.') {
 
 function openAdminModal() {
     if (!state.isConnected) {
-        showToast('Sambungan pangkalan data diperlukan untuk akses pentadbir.', 'error');
+        showToast('Perlu sambungan internet untuk buka Admin Mode.', 'error');
         return;
     }
     setPinVisibility(false);
@@ -726,7 +770,7 @@ async function handleAdminLoginSubmit(event) {
     const now = Date.now();
     if (now < state.pinLockoutUntil) {
         const remainingSecs = Math.ceil((state.pinLockoutUntil - now) / 1000);
-        dom.adminPinError.textContent = `Terlalu banyak cubaan gagal. Cuba semula dalam ${remainingSecs} saat.`;
+        dom.adminPinError.textContent = `Terlalu banyak cubaan salah. Cuba lagi dalam ${remainingSecs} saat.`;
         triggerShake(dom.adminPinInput);
         return;
     }
@@ -734,7 +778,7 @@ async function handleAdminLoginSubmit(event) {
     const rawPin = dom.adminPinInput.value.trim();
     if (!rawPin) {
         dom.adminPinInput.classList.add('is-invalid');
-        dom.adminPinError.textContent = 'Masukkan PIN pentadbir.';
+        dom.adminPinError.textContent = 'Sila masukkan Admin PIN.';
         triggerShake(dom.adminPinInput);
         dom.adminPinInput.focus();
         return;
@@ -749,8 +793,8 @@ async function handleAdminLoginSubmit(event) {
         dom.confirmAdminSpinner,
         dom.confirmAdminText,
         true,
-        'Mengesahkan...',
-        'Buka Mod Pentadbir'
+        'Checking...',
+        'Unlock Admin'
     );
 
     try {
@@ -767,7 +811,7 @@ async function handleAdminLoginSubmit(event) {
             }
         }
 
-        const message = err instanceof BookingError ? err.message : 'Gagal mengesahkan PIN pentadbir.';
+        const message = err instanceof BookingError ? err.message : 'Gagal verify Admin PIN.';
         dom.adminPinInput.classList.add('is-invalid');
         dom.adminPinError.textContent = message;
         triggerShake(dom.adminPinInput);
@@ -780,8 +824,8 @@ async function handleAdminLoginSubmit(event) {
             dom.confirmAdminSpinner,
             dom.confirmAdminText,
             false,
-            'Mengesahkan...',
-            'Buka Mod Pentadbir'
+            'Checking...',
+            'Unlock Admin'
         );
     }
 }
@@ -860,8 +904,8 @@ function renderRoomOverridesView() {
 
 function showRoomListView() {
     state.editingRoomId = '';
-    dom.roomManagerTitle.textContent = 'Pengurusan Bilik & Ruang';
-    dom.roomManagerSub.textContent = 'Tambah bilik baharu, tetapkan waktu operasi atau jana kod QR';
+    dom.roomManagerTitle.textContent = 'Urus Bilik & Ruang';
+    dom.roomManagerSub.textContent = 'Tambah bilik baru, ubah waktu operasi atau generate QR Code';
     dom.roomListView.hidden = false;
     dom.roomEditorForm.hidden = true;
     clearAllFieldErrors(ROOM_FORM_FIELD_IDS);
@@ -883,10 +927,10 @@ function showRoomEditorView(room = null) {
     const isEdit = Boolean(room);
     state.editingRoomId = isEdit ? room.id : '';
 
-    dom.roomManagerTitle.textContent = isEdit ? `Ubah Bilik · ${room.code}` : 'Tambah Bilik Baharu';
+    dom.roomManagerTitle.textContent = isEdit ? `Edit Bilik · ${room.code}` : 'Tambah Bilik Baru';
     dom.roomManagerSub.textContent = isEdit
-        ? 'Kemaskini jadual operasi, kapasiti atau status bilik'
-        : 'Tetapkan maklumat ruang dan waktu tempahan dibenarkan';
+        ? 'Update waktu operasi, kapasiti atau status bilik'
+        : 'Set maklumat ruang dan waktu booking dibenarkan';
 
     dom.editRoomId.value = state.editingRoomId;
     dom.roomNameInput.value = isEdit ? room.name : '';
@@ -897,6 +941,7 @@ function showRoomEditorView(room = null) {
     syncRoomEditorEndOptions(isEdit ? minutesToTime(room.endMins) : '19:00');
     dom.roomMaxDurationSelect.value = isEdit ? String(room.maxDurationMins || 0) : '0';
     setRoomDaysSelection(isEdit ? room.allowedDays : DAY_PRESETS.all);
+
     state.draftDaySchedules = {};
     if (isEdit && room.daySchedules && typeof room.daySchedules === 'object') {
         for (const [dayKey, ov] of Object.entries(room.daySchedules)) {
@@ -910,9 +955,9 @@ function showRoomEditorView(room = null) {
     }
     dom.roomOverridesDetails.open = Object.keys(state.draftDaySchedules).length > 0;
     renderRoomOverridesView();
+
     dom.roomActiveCheckbox.checked = isEdit ? room.active !== false : true;
 
-    // Prevent archiving the last remaining room or the core BMU default room
     const visibleRooms = getVisibleRooms();
     const canArchive = isEdit && room.id !== DEFAULT_BMU_ROOM.id && visibleRooms.length > 1;
     dom.archiveRoomBtn.hidden = !canArchive;
@@ -968,7 +1013,7 @@ async function handleRoomEditorSubmit(event) {
     }
 
     state.isSavingRoom = true;
-    setButtonLoading(dom.saveRoomBtn, dom.saveRoomSpinner, dom.saveRoomText, true, 'Menyimpan...', 'Simpan Bilik');
+    setButtonLoading(dom.saveRoomBtn, dom.saveRoomSpinner, dom.saveRoomText, true, 'Saving...', 'Save Bilik');
 
     try {
         const isCreating = !state.editingRoomId;
@@ -983,11 +1028,11 @@ async function handleRoomEditorSubmit(event) {
         showToast(
             isCreating
                 ? `Bilik "${check.data.name}" berjaya ditambah.`
-                : `Tetapan "${check.data.name}" berjaya dikemaskini.`,
+                : `Tetapan "${check.data.name}" berjaya diupdate.`,
             'success'
         );
     } catch (err) {
-        const message = err instanceof BookingError ? err.message : 'Gagal menyimpan bilik.';
+        const message = err instanceof BookingError ? err.message : 'Gagal save bilik.';
         if (err instanceof BookingError && err.code === 'ADMIN_UNAUTHORIZED') {
             state.isSavingRoom = false;
             deactivateAdminMode('');
@@ -997,7 +1042,7 @@ async function handleRoomEditorSubmit(event) {
         showToast(message, 'error');
     } finally {
         state.isSavingRoom = false;
-        setButtonLoading(dom.saveRoomBtn, dom.saveRoomSpinner, dom.saveRoomText, false, 'Menyimpan...', 'Simpan Bilik');
+        setButtonLoading(dom.saveRoomBtn, dom.saveRoomSpinner, dom.saveRoomText, false, 'Saving...', 'Save Bilik');
     }
 }
 
@@ -1012,8 +1057,8 @@ async function handleArchiveRoom() {
     ).length;
 
     const confirmMsg = upcomingCount > 0
-        ? `Bilik "${target.name}" mempunyai ${upcomingCount} tempahan akan datang. Arkibkan bilik ini? (Rekod tempahan sedia ada kekal disimpan).`
-        : `Arkibkan bilik "${target.name}"? Bilik akan disembunyikan daripada borang tempahan baharu.`;
+        ? `Bilik "${target.name}" masih ada ${upcomingCount} booking akan datang. Confirm nak archive bilik ini? (Rekod booking sedia ada kekal disimpan).`
+        : `Archive bilik "${target.name}"? Bilik ini akan disembunyikan daripada borang booking baru.`;
 
     if (!window.confirm(confirmMsg)) return;
 
@@ -1025,9 +1070,9 @@ async function handleArchiveRoom() {
         resetAdminIdleTimer();
         state.isSavingRoom = false;
         showRoomListView();
-        showToast(`Bilik "${target.name}" telah diarkibkan.`, 'info');
+        showToast(`Bilik "${target.name}" telah diarchive.`, 'info');
     } catch (err) {
-        const message = err instanceof BookingError ? err.message : 'Gagal mengarkibkan bilik.';
+        const message = err instanceof BookingError ? err.message : 'Gagal archive bilik.';
         if (err instanceof BookingError && err.code === 'ADMIN_UNAUTHORIZED') {
             state.isSavingRoom = false;
             deactivateAdminMode('');
@@ -1159,8 +1204,8 @@ async function handleCancelSubmit(event) {
         dom.confirmCancelSpinner,
         dom.confirmCancelText,
         true,
-        'Mengesahkan...',
-        'Sahkan Pembatalan'
+        'Confirming...',
+        'Sahkan Batal'
     );
 
     try {
@@ -1177,9 +1222,9 @@ async function handleCancelSubmit(event) {
 
         state.isCancelling = false;
         closeCancelModal();
-        showToast('Tempahan berjaya dibatalkan dan slot telah dibuka semula.', 'success');
+        showToast('Booking berjaya dibatalkan & slot dibuka semula.', 'success');
     } catch (err) {
-        const message = err instanceof BookingError ? err.message : 'Gagal membatalkan tempahan.';
+        const message = err instanceof BookingError ? err.message : 'Gagal batalkan booking.';
 
         if (err instanceof BookingError && err.code === 'ADMIN_UNAUTHORIZED') {
             state.isCancelling = false;
@@ -1203,8 +1248,8 @@ async function handleCancelSubmit(event) {
             dom.confirmCancelSpinner,
             dom.confirmCancelText,
             false,
-            'Mengesahkan...',
-            'Sahkan Pembatalan'
+            'Confirming...',
+            'Sahkan Batal'
         );
     }
 }
@@ -1242,12 +1287,13 @@ async function handleBookingSubmit(event) {
 
     if (state.closedReason || state.hasClash) {
         triggerShake(dom.bookingPreview);
-        showToast('Slot masa tidak tersedia. Sila pilih tarikh atau waktu lain.', 'error');
+        showToast('Slot ini tidak tersedia. Sila pilih tarikh atau masa lain.', 'error');
         return;
     }
 
+    const idleLabel = getIdleSubmitLabel();
     state.isSubmitting = true;
-    setButtonLoading(dom.submitBtn, dom.submitSpinner, dom.submitBtnText, true, 'Menyimpan...', 'Sahkan Tempahan');
+    setButtonLoading(dom.submitBtn, dom.submitSpinner, dom.submitBtnText, true, 'Saving...', idleLabel);
 
     try {
         const createdId = await createBooking(check.data);
@@ -1269,6 +1315,12 @@ async function handleBookingSubmit(event) {
         }
 
         state.recentlyCreatedId = createdId;
+
+        // On mobile, switch to the schedule tab so user immediately sees their confirmed card
+        if (window.matchMedia('(max-width: 960px)').matches) {
+            setMobileView('schedule');
+        }
+
         updateScheduleView({ scrollToHighlighted: true });
         window.setTimeout(() => {
             if (state.recentlyCreatedId === createdId) {
@@ -1276,15 +1328,15 @@ async function handleBookingSubmit(event) {
             }
         }, 2600);
 
-        showToast(`Tempahan ${room.code} berjaya disahkan.`, 'success');
+        showToast(`Booking ${room.code} berjaya disahkan!`, 'success');
     } catch (err) {
         const message = err instanceof BookingError
             ? err.message
-            : 'Ralat tidak dijangka semasa menyimpan tempahan.';
+            : 'Ada masalah semasa save booking. Sila cuba lagi.';
         showToast(message, 'error');
     } finally {
         state.isSubmitting = false;
-        setButtonLoading(dom.submitBtn, dom.submitSpinner, dom.submitBtnText, false, 'Menyimpan...', 'Sahkan Tempahan');
+        setButtonLoading(dom.submitBtn, dom.submitSpinner, dom.submitBtnText, false, 'Saving...', getIdleSubmitLabel());
         updateAvailabilityAndClash();
     }
 }
@@ -1304,7 +1356,7 @@ function refreshClockGuards() {
         }
     }
 
-    updateRoomSwitcherView();
+    updateHeroDirectoryView();
     updateRoomStatusView();
     updateAvailabilityAndClash();
     updateScheduleView();
@@ -1343,6 +1395,12 @@ function bindEvents() {
     bindLiveFieldFeedback(dom.jabatan, { uppercaseOnBlur: true });
     bindLiveFieldFeedback(dom.tujuan, { uppercaseOnBlur: true });
     bindLiveFieldFeedback(dom.emel, { uppercaseOnBlur: false });
+
+    dom.mobileTabBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+            setMobileView(btn.dataset.mobileView);
+        });
+    });
 
     dom.tarikh.addEventListener('change', () => {
         setFieldError('tarikhTempahan', '');
@@ -1431,11 +1489,11 @@ function bindEvents() {
         resetAdminIdleTimer();
         const visible = getFilteredBookings();
         if (visible.length === 0) {
-            showToast('Tiada rekod tempahan untuk dieksport.', 'info');
+            showToast('Tiada rekod booking untuk diexport.', 'info');
             return;
         }
         exportBookingsToCsv(visible);
-        showToast(`${visible.length} rekod berjaya dieksport ke CSV.`, 'success');
+        showToast(`${visible.length} rekod berjaya diexport ke CSV.`, 'success');
     });
 
     // Admin PIN modal
@@ -1508,10 +1566,10 @@ function bindEvents() {
         if (!url) return;
         try {
             await navigator.clipboard.writeText(url);
-            showToast('Pautan tempahan berjaya disalin.', 'success');
+            showToast('Link booking berjaya dicopy.', 'success');
         } catch {
             dom.qrUrlOutput.select();
-            showToast('Pilih dan salin pautan secara manual.', 'info');
+            showToast('Sila copy link secara manual.', 'info');
         }
     });
 
@@ -1522,9 +1580,9 @@ function bindEvents() {
         try {
             await downloadQrPosterPng(room, url);
             resetAdminIdleTimer();
-            showToast(`Poster pintu PNG untuk ${room.code} telah dimuat turun.`, 'success');
+            showToast(`Poster PNG untuk ${room.code} berjaya didownload.`, 'success');
         } catch (err) {
-            showToast(err.message || 'Gagal menjana poster PNG.', 'error');
+            showToast(err.message || 'Gagal generate poster PNG.', 'error');
         } finally {
             dom.downloadQrPngBtn.disabled = false;
         }
@@ -1537,9 +1595,9 @@ function bindEvents() {
         try {
             await downloadQrSvg(room, url);
             resetAdminIdleTimer();
-            showToast(`Kod QR SVG untuk ${room.code} telah dimuat turun.`, 'success');
+            showToast(`QR SVG untuk ${room.code} berjaya didownload.`, 'success');
         } catch (err) {
-            showToast(err.message || 'Gagal menjana fail SVG.', 'error');
+            showToast(err.message || 'Gagal generate fail SVG.', 'error');
         } finally {
             dom.downloadQrSvgBtn.disabled = false;
         }
@@ -1575,17 +1633,17 @@ function bindEvents() {
 
     window.addEventListener('offline', () => {
         state.isConnected = false;
-        setConnectionStatus('error', 'Luar Talian');
+        setConnectionStatus('error', 'Offline');
         dom.submitBtn.disabled = true;
     });
 
     window.addEventListener('online', () => {
         if (state.hasInitialLoad && !state.hasListenerError) {
             state.isConnected = true;
-            setConnectionStatus('online', 'Segerak Masa Nyata');
+            setConnectionStatus('online', 'Live Sync');
             updateAvailabilityAndClash();
         } else {
-            setConnectionStatus('connecting', 'Menyambung Semula...');
+            setConnectionStatus('connecting', 'Reconnecting...');
         }
     });
 }
@@ -1603,13 +1661,13 @@ function handleRoomsSnapshot(rooms) {
         if (requested && !requested.archived) {
             state.selectedRoomId = requested.id;
             if (!requested.active) {
-                showToast(`${requested.name} ditutup sementara untuk tempahan.`, 'info');
+                showToast(`${requested.name} ditutup sementara untuk booking.`, 'info');
             }
         } else {
             const fallback = getVisibleRooms()[0] || DEFAULT_BMU_ROOM;
             state.selectedRoomId = fallback.id;
             updateUrlRoomParam(fallback.id);
-            showToast('Pautan bilik tidak lagi aktif. Dipaparkan bilik lalai.', 'info');
+            showToast('Link bilik tidak lagi aktif. Ditukar ke bilik utama.', 'info');
         }
     } else {
         const current = state.roomMap.get(state.selectedRoomId);
@@ -1628,12 +1686,11 @@ function handleRoomsSnapshot(rooms) {
     populateTimeSelects(dom.masaMula, dom.masaTamat, activeRoom, dom.tarikh.value);
 
     updateRoomHeadings();
-    updateRoomSwitcherView();
+    updateHeroDirectoryView();
     updateRoomStatusView();
     updateAvailabilityAndClash();
     updateScheduleView();
 
-    // Refresh open Admin Room Manager list live if another admin updates rooms
     if (!dom.roomManagerModal.hidden && !dom.roomListView.hidden) {
         renderAdminRoomList({
             containerEl: dom.adminRoomList,
@@ -1650,20 +1707,21 @@ function handleRoomsSnapshot(rooms) {
 
 function bootstrap() {
     sanitizeUrlParams();
+
     const initialRoom = getSelectedRoom();
     const todayISO = getTodayISO();
     dom.tarikh.min = todayISO;
     dom.tarikh.max = getMaxBookingDateISO();
     dom.tarikh.value = getDefaultBookingDateISO(initialRoom);
 
-    populateTimeSelects(dom.masaMula, dom.masaTamat, initialRoom);
+    populateTimeSelects(dom.masaMula, dom.masaTamat, initialRoom, dom.tarikh.value);
     populateRoomEditorTimeSelects(dom.roomStartSelect, dom.roomEndSelect);
     updateTujuanCounter();
     updateRoomHeadings();
     bindEvents();
 
     // Render initial shimmer skeletons before Firestore returns the first snapshot
-    updateRoomSwitcherView();
+    updateHeroDirectoryView();
     updateRoomStatusView();
     updateAvailabilityAndClash();
     updateScheduleView();
@@ -1671,7 +1729,7 @@ function bootstrap() {
     try {
         subscribeRooms(handleRoomsSnapshot, (err) => {
             console.error('Firestore rooms listener error:', err);
-            showToast('Gagal memuatkan senarai bilik. Menggunakan bilik lalai.', 'error');
+            showToast('Gagal load senarai bilik. Menggunakan bilik utama.', 'error');
         });
 
         subscribeActiveBookings(
@@ -1683,18 +1741,18 @@ function bootstrap() {
 
                 setConnectionStatus(
                     state.isConnected ? 'online' : 'error',
-                    state.isConnected ? 'Segerak Masa Nyata' : 'Luar Talian'
+                    state.isConnected ? 'Live Sync' : 'Offline'
                 );
 
                 if (!dom.cancelModal.hidden && state.pendingCancel && !state.isCancelling) {
                     const stillExists = records.some((r) => r.id === state.pendingCancel.id);
                     if (!stillExists) {
                         closeCancelModal();
-                        showToast('Tempahan tersebut telah dibatalkan oleh pengguna lain.', 'info');
+                        showToast('Booking ini baru saja dibatalkan oleh orang lain.', 'info');
                     }
                 }
 
-                updateRoomSwitcherView();
+                updateHeroDirectoryView();
                 updateRoomStatusView();
                 updateScheduleView({ scrollToHighlighted: Boolean(state.recentlyCreatedId) });
                 updateAvailabilityAndClash();
@@ -1702,16 +1760,16 @@ function bootstrap() {
             (err) => {
                 state.isConnected = false;
                 state.hasListenerError = true;
-                setConnectionStatus('error', 'Sambungan Terputus');
+                setConnectionStatus('error', 'Connection Terputus');
                 dom.submitBtn.disabled = true;
                 console.error('Firestore listener error:', err);
-                showToast('Gagal menyegerak pangkalan data. Semak sambungan atau polisi pelayan.', 'error');
+                showToast('Gagal connect ke database. Sila check internet anda.', 'error');
             }
         );
     } catch (err) {
         state.isConnected = false;
         state.hasListenerError = true;
-        setConnectionStatus('error', 'Belum Dikonfigurasi');
+        setConnectionStatus('error', 'Belum Config');
         dom.submitBtn.disabled = true;
         showToast(err.message, 'error');
     }

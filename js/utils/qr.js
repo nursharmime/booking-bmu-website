@@ -16,7 +16,7 @@ async function getQrEncoder() {
         cachedEncode = mod.encode;
         return cachedEncode;
     } catch {
-        throw new Error('Gagal memuatkan modul QR. Semak sambungan internet anda.');
+        throw new Error('Gagal load QR generator. Sila check internet anda.');
     }
 }
 
@@ -280,7 +280,7 @@ export async function downloadQrPosterPng(room, targetUrl) {
     await new Promise((resolve, reject) => {
         canvas.toBlob((blob) => {
             if (!blob) {
-                reject(new Error('Gagal menjana fail poster PNG.'));
+                reject(new Error('Gagal generate poster PNG.'));
                 return;
             }
             triggerBlobDownload(blob, `poster-qr-${room.id}.png`);
