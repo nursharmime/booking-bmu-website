@@ -153,6 +153,10 @@ const state = {
     roomMap: new Map([[DEFAULT_BMU_ROOM.id, { ...DEFAULT_BMU_ROOM }]]),
     selectedRoomId: DEFAULT_BMU_ROOM.id,
     pendingUrlRoomId: readRoomParamFromUrl(),
+    shouldAutoScrollFromQr: Boolean(readRoomParamFromUrl()),
+    qrScrollFallbackTimerId: null,
+    activeModalEl: null,
+    modalReturnFocusEl: null,
     hasRoomsLoaded: false,
     bookings: [],
     hasInitialLoad: false,
@@ -182,6 +186,7 @@ const state = {
 };
 
 const dom = {
+    topbar: document.querySelector('.topbar'),
     brandRoomSub: document.getElementById('brandRoomSub'),
     heroStats: document.getElementById('heroStats'),
     heroRoomStatBox: document.getElementById('heroRoomStatBox'),
@@ -429,6 +434,48 @@ function updateHeroDirectoryView() {
     dom.scheduleScopeRow.hidden = !multiRoom;
 }
 
+// Scrolls cleanly to the booking panel with full sticky-header clearance so room info stays visible
+function scrollToBookingPanel({ highlight = false } = {}) {
+    if (!dom.bookingPanel) return;
+
+    if (window.matchMedia('(max-width: 960px)').matches) {
+        setMobileView('form');
+    }
+
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const topbarHeight = dom.topbar ? dom.topbar.getBoundingClientRect().height : 64;
+    const targetTop = Math.max(
+        0,
+        window.scrollY + dom.bookingPanel.getBoundingClientRect().top - topbarHeight - 12
+    );
+
+    window.scrollTo({
+        top: targetTop,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    });
+
+    if (highlight) {
+        dom.bookingPanel.classList.remove('is-qr-focused');
+        void dom.bookingPanel.offsetWidth;
+        dom.bookingPanel.classList.add('is-qr-focused');
+        window.setTimeout(() => dom.bookingPanel.classList.remove('is-qr-focused'), 2000);
+    }
+}
+
+function maybeAutoScrollFromQr() {
+    if (!state.shouldAutoScrollFromQr || !state.hasRoomsLoaded) return;
+    state.shouldAutoScrollFromQr = false;
+    window.clearTimeout(state.qrScrollFallbackTimerId);
+    state.qrScrollFallbackTimerId = null;
+
+    // Wait two frames so hero room cards & mobile tabs finish layout before measuring scroll offset
+    window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+            scrollToBookingPanel({ highlight: true });
+        });
+    });
+}
+
 function selectRoom(roomId, { syncUrl = true, scrollOnMobile = false } = {}) {
     if (state.isSubmitting) return;
     const target = state.roomMap.get(roomId);
@@ -453,8 +500,7 @@ function selectRoom(roomId, { syncUrl = true, scrollOnMobile = false } = {}) {
 
     // Guide mobile users smoothly to the booking panel after tapping a room card
     if (scrollOnMobile && window.matchMedia('(max-width: 960px)').matches) {
-        setMobileView('form');
-        dom.bookingPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        scrollToBookingPanel();
     }
 }
 
@@ -694,6 +740,184 @@ function updateAvailabilityAndClash() {
     }
 }
 
+/* ===== ACCESSIBLE MODAL ENGINE (SCROLL LOCK, VIEWPORT ANCHOR & FOCUS TRAP) ===== */
+
+const FOCUSABLE_SELECTOR = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled]):not([type="hidden"])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    'summary',
+    '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+function getBackgroundRegions() {
+    return document.querySelectorAll('.topbar, #adminBanner, .hero-section, #mobileViewTabs, #workspaceGrid');
+}
+
+function getModalFocusableElements(modalEl) {
+    if (!modalEl) return [];
+    return [...modalEl.querySelectorAll(FOCUSABLE_SELECTOR)].filter((el) => {
+        if (el.hidden || el.closest('[hidden]')) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+    });
+}
+
+function syncActiveModalViewport() {
+    const modalEl = state.activeModalEl;
+    if (!modalEl || modalEl.hidden) return;
+
+    const vv = window.visualViewport;
+    if (vv) {
+        modalEl.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+        modalEl.style.setProperty('--vvt', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+    } else {
+        modalEl.style.removeProperty('--vvh');
+        modalEl.style.removeProperty('--vvt');
+    }
+}
+
+function focusModalElement(modalEl, preferredEl = null) {
+    const panel = modalEl?.querySelector('.modal-panel');
+    if (panel && !panel.hasAttribute('tabindex')) {
+        panel.setAttribute('tabindex', '-1');
+    }
+
+    // Focus the modal container on touch devices so the virtual keyboard doesn't jump open mid-transition
+    const isFinePointer = window.matchMedia('(pointer: fine)').matches;
+    const target = isFinePointer && preferredEl && !preferredEl.disabled ? preferredEl : panel;
+
+    if (!target) return;
+    window.requestAnimationFrame(() => {
+        if (state.activeModalEl !== modalEl || modalEl.hidden) return;
+        target.focus({ preventScroll: true });
+    });
+}
+
+function openModalDialog(modalEl, { initialFocusEl = null } = {}) {
+    if (!modalEl) return;
+
+    if (!state.activeModalEl) {
+        if (!state.modalReturnFocusEl) {
+            const activeEl = document.activeElement;
+            state.modalReturnFocusEl =
+                activeEl && activeEl !== document.body && !activeEl.closest('.modal-backdrop')
+                    ? activeEl
+                    : null;
+        }
+
+        const scrollbarComp = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+        document.documentElement.style.setProperty('--scrollbar-comp', `${scrollbarComp}px`);
+        document.documentElement.classList.add('modal-open');
+        document.body.classList.add('modal-open');
+
+        getBackgroundRegions().forEach((el) => {
+            el.inert = true;
+        });
+
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', syncActiveModalViewport);
+            window.visualViewport.addEventListener('scroll', syncActiveModalViewport);
+        }
+        window.addEventListener('resize', syncActiveModalViewport);
+    }
+
+    state.activeModalEl = modalEl;
+    modalEl.hidden = false;
+
+    const panel = modalEl.querySelector('.modal-panel');
+    if (panel) panel.scrollTop = 0;
+
+    syncActiveModalViewport();
+    focusModalElement(modalEl, initialFocusEl);
+}
+
+function closeModalDialog(modalEl, { restoreFocus = true } = {}) {
+    if (!modalEl || modalEl.hidden) return;
+
+    // Blur focused inputs first so mobile virtual keyboards close cleanly
+    const activeEl = document.activeElement;
+    if (activeEl && modalEl.contains(activeEl) && typeof activeEl.blur === 'function') {
+        activeEl.blur();
+    }
+
+    modalEl.hidden = true;
+    modalEl.style.removeProperty('--vvh');
+    modalEl.style.removeProperty('--vvt');
+
+    if (state.activeModalEl === modalEl) {
+        state.activeModalEl = null;
+
+        if (window.visualViewport) {
+            window.visualViewport.removeEventListener('resize', syncActiveModalViewport);
+            window.visualViewport.removeEventListener('scroll', syncActiveModalViewport);
+        }
+        window.removeEventListener('resize', syncActiveModalViewport);
+
+        getBackgroundRegions().forEach((el) => {
+            el.inert = false;
+        });
+
+        document.documentElement.classList.remove('modal-open');
+        document.body.classList.remove('modal-open');
+        document.documentElement.style.removeProperty('--scrollbar-comp');
+
+        if (restoreFocus) {
+            const returnEl = state.modalReturnFocusEl;
+            state.modalReturnFocusEl = null;
+            if (returnEl && returnEl.isConnected && !returnEl.disabled && !returnEl.closest('[hidden]')) {
+                window.requestAnimationFrame(() => {
+                    returnEl.focus({ preventScroll: true });
+                });
+            }
+        }
+    }
+}
+
+function handleModalFocusTrap(event) {
+    if (event.key !== 'Tab' || !state.activeModalEl || state.activeModalEl.hidden) return;
+
+    const focusables = getModalFocusableElements(state.activeModalEl);
+    if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+    }
+
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const current = document.activeElement;
+
+    if (!state.activeModalEl.contains(current)) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+        return;
+    }
+
+    if (event.shiftKey && (current === first || current.classList.contains('modal-panel'))) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+    } else if (!event.shiftKey && current === last) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+    }
+}
+
+// Only dismiss when both pointerdown and click occur directly on the backdrop
+function bindBackdropDismiss(backdropEl, onClose) {
+    let startedOnBackdrop = false;
+    backdropEl.addEventListener('pointerdown', (e) => {
+        startedOnBackdrop = e.target === backdropEl;
+    });
+    backdropEl.addEventListener('click', (e) => {
+        if (startedOnBackdrop && e.target === backdropEl) {
+            onClose();
+        }
+        startedOnBackdrop = false;
+    });
+}
+
 /* ===== ADMIN SESSION MANAGEMENT ===== */
 
 function setPinVisibility(visible) {
@@ -755,16 +979,15 @@ function openAdminModal() {
     dom.adminPinInput.value = '';
     dom.adminPinInput.classList.remove('is-invalid');
     dom.adminPinError.textContent = '';
-    dom.adminModal.hidden = false;
-    dom.adminPinInput.focus();
+    openModalDialog(dom.adminModal, { initialFocusEl: dom.adminPinInput });
 }
 
 function closeAdminModal() {
     if (state.isVerifyingAdmin) return;
     setPinVisibility(false);
-    dom.adminModal.hidden = true;
     dom.adminPinInput.value = '';
     dom.adminPinError.textContent = '';
+    closeModalDialog(dom.adminModal);
 }
 
 async function handleAdminLoginSubmit(event) {
@@ -920,10 +1143,16 @@ function showRoomListView() {
         rooms: state.rooms,
         onEditRoom: (room) => showRoomEditorView(room),
         onOpenQr: (roomId) => {
-            closeRoomManagerModal();
+            closeRoomManagerModal({ restoreFocus: false });
             openQrModal(roomId);
         },
     });
+
+    const panel = dom.roomManagerModal.querySelector('.modal-panel');
+    if (panel) panel.scrollTop = 0;
+    if (!dom.roomManagerModal.hidden) {
+        focusModalElement(dom.roomManagerModal, dom.addNewRoomBtn);
+    }
 }
 
 function showRoomEditorView(room = null) {
@@ -968,19 +1197,22 @@ function showRoomEditorView(room = null) {
 
     dom.roomListView.hidden = true;
     dom.roomEditorForm.hidden = false;
-    dom.roomNameInput.focus();
+
+    const panel = dom.roomManagerModal.querySelector('.modal-panel');
+    if (panel) panel.scrollTop = 0;
+    focusModalElement(dom.roomManagerModal, dom.roomNameInput);
 }
 
 function openRoomManagerModal() {
     if (!isAdminActive()) return;
     resetAdminIdleTimer();
     showRoomListView();
-    dom.roomManagerModal.hidden = false;
+    openModalDialog(dom.roomManagerModal, { initialFocusEl: dom.addNewRoomBtn });
 }
 
-function closeRoomManagerModal() {
+function closeRoomManagerModal({ restoreFocus = true } = {}) {
     if (state.isSavingRoom) return;
-    dom.roomManagerModal.hidden = true;
+    closeModalDialog(dom.roomManagerModal, { restoreFocus });
 }
 
 async function handleRoomEditorSubmit(event) {
@@ -1136,12 +1368,12 @@ function openQrModal(preferredRoomId = null) {
             : state.selectedRoomId;
 
     dom.qrRoomSelect.value = targetId;
-    dom.qrModal.hidden = false;
+    openModalDialog(dom.qrModal, { initialFocusEl: dom.qrRoomSelect });
     renderQrPreviewForRoom(targetId);
 }
 
 function closeQrModal() {
-    dom.qrModal.hidden = true;
+    closeModalDialog(dom.qrModal);
 }
 
 /* ===== CANCELLATION MODAL ===== */
@@ -1162,23 +1394,19 @@ function openCancelModal(booking) {
     dom.adminReasonInput.classList.remove('is-invalid');
     dom.adminReasonError.textContent = '';
 
-    dom.cancelModal.hidden = false;
-
-    if (adminMode) {
-        dom.adminReasonInput.focus();
-    } else {
-        dom.verifyEmailInput.focus();
-    }
+    openModalDialog(dom.cancelModal, {
+        initialFocusEl: adminMode ? dom.adminReasonInput : dom.verifyEmailInput,
+    });
 }
 
 function closeCancelModal() {
     if (state.isCancelling) return;
     state.pendingCancel = null;
-    dom.cancelModal.hidden = true;
     dom.verifyEmailInput.value = '';
     dom.verifyEmailError.textContent = '';
     dom.adminReasonInput.value = '';
     dom.adminReasonError.textContent = '';
+    closeModalDialog(dom.cancelModal);
 }
 
 async function handleCancelSubmit(event) {
@@ -1508,16 +1736,12 @@ function bindEvents() {
 
     dom.closeAdminModalBtn.addEventListener('click', closeAdminModal);
     dom.abortAdminBtn.addEventListener('click', closeAdminModal);
-    dom.adminModal.addEventListener('click', (e) => {
-        if (e.target === dom.adminModal) closeAdminModal();
-    });
+    bindBackdropDismiss(dom.adminModal, closeAdminModal);
     dom.adminLoginForm.addEventListener('submit', handleAdminLoginSubmit);
 
     // Room Manager modal
     dom.closeRoomManagerBtn.addEventListener('click', closeRoomManagerModal);
-    dom.roomManagerModal.addEventListener('click', (e) => {
-        if (e.target === dom.roomManagerModal) closeRoomManagerModal();
-    });
+    bindBackdropDismiss(dom.roomManagerModal, closeRoomManagerModal);
     dom.addNewRoomBtn.addEventListener('click', () => showRoomEditorView(null));
     dom.cancelRoomEditBtn.addEventListener('click', showRoomListView);
     dom.roomEditorForm.addEventListener('submit', handleRoomEditorSubmit);
@@ -1557,9 +1781,7 @@ function bindEvents() {
 
     // QR Studio modal
     dom.closeQrModalBtn.addEventListener('click', closeQrModal);
-    dom.qrModal.addEventListener('click', (e) => {
-        if (e.target === dom.qrModal) closeQrModal();
-    });
+    bindBackdropDismiss(dom.qrModal, closeQrModal);
 
     dom.qrRoomSelect.addEventListener('change', () => {
         renderQrPreviewForRoom(dom.qrRoomSelect.value);
@@ -1610,14 +1832,14 @@ function bindEvents() {
     // Cancel modal
     dom.closeModalBtn.addEventListener('click', closeCancelModal);
     dom.abortCancelBtn.addEventListener('click', closeCancelModal);
-    dom.cancelModal.addEventListener('click', (e) => {
-        if (e.target === dom.cancelModal) closeCancelModal();
-    });
+    bindBackdropDismiss(dom.cancelModal, closeCancelModal);
     dom.cancelForm.addEventListener('submit', handleCancelSubmit);
 
     // Global keyboard & idle tracking
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
+        if (e.key === 'Tab') {
+            handleModalFocusTrap(e);
+        } else if (e.key === 'Escape') {
             if (!dom.qrModal.hidden) closeQrModal();
             else if (!dom.roomManagerModal.hidden) closeRoomManagerModal();
             else if (!dom.adminModal.hidden) closeAdminModal();
@@ -1702,10 +1924,18 @@ function handleRoomsSnapshot(rooms) {
             rooms: state.rooms,
             onEditRoom: (room) => showRoomEditorView(room),
             onOpenQr: (roomId) => {
-                closeRoomManagerModal();
+                closeRoomManagerModal({ restoreFocus: false });
                 openQrModal(roomId);
             },
         });
+    }
+
+    if (state.shouldAutoScrollFromQr) {
+        if (state.hasInitialLoad) {
+            maybeAutoScrollFromQr();
+        } else if (!state.qrScrollFallbackTimerId) {
+            state.qrScrollFallbackTimerId = window.setTimeout(maybeAutoScrollFromQr, 1200);
+        }
     }
 }
 
@@ -1760,6 +1990,7 @@ function bootstrap() {
                 updateRoomStatusView();
                 updateScheduleView({ scrollToHighlighted: Boolean(state.recentlyCreatedId) });
                 updateAvailabilityAndClash();
+                maybeAutoScrollFromQr();
             },
             (err) => {
                 state.isConnected = false;

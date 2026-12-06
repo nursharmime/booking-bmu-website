@@ -613,6 +613,24 @@ body {
     overflow: hidden;
 }
 
+#bookingPanel {
+    scroll-margin-top: 84px;
+}
+
+#bookingPanel.is-qr-focused {
+    animation: qrPanelPulse 1.8s ease;
+}
+
+@keyframes qrPanelPulse {
+    0% {
+        box-shadow: 0 0 0 4px var(--azure-400), var(--shadow-md);
+    }
+
+    100% {
+        box-shadow: var(--shadow-sm);
+    }
+}
+
 .card-header {
     display: flex;
     align-items: center;
@@ -1698,41 +1716,66 @@ input[type="date"].input::-webkit-date-and-time-value {
 }
 
 /* ===== MODALS ===== */
+html.modal-open,
+body.modal-open {
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
+body.modal-open {
+    padding-right: var(--scrollbar-comp, 0px);
+}
+
 .modal-backdrop {
     position: fixed;
-    inset: 0;
+    left: 0;
+    right: 0;
+    top: var(--vvt, 0px);
+    height: var(--vvh, 100dvh);
     background: rgba(6, 33, 58, 0.58);
-    backdrop-filter: blur(3px);
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     padding: 16px;
     z-index: 50;
+    overflow: hidden;
+    overscroll-behavior: contain;
+    touch-action: none;
     animation: fadeIn 0.16s ease;
+}
+
+/* Apply blur only on desktop pointers to prevent mobile keyboard repaint glitches */
+@media (hover: hover) and (pointer: fine) {
+    .modal-backdrop {
+        backdrop-filter: blur(3px);
+    }
 }
 
 .modal-panel {
     width: 100%;
     max-width: 420px;
+    max-height: calc(var(--vvh, 100dvh) - 32px);
+    margin: auto 0;
     background: var(--bg-surface);
     border: 1px solid var(--border);
     border-top: 4px solid var(--cobalt-700);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
-    padding: 20px;
-    animation: modalIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    padding: 0 20px 20px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+    outline: none;
+    animation: modalIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .modal-panel-md {
     max-width: 470px;
-    max-height: 92vh;
-    overflow-y: auto;
 }
 
 .modal-panel-lg {
     max-width: 620px;
-    max-height: 92vh;
-    overflow-y: auto;
 }
 
 @keyframes fadeIn {
@@ -1741,15 +1784,22 @@ input[type="date"].input::-webkit-date-and-time-value {
 }
 
 @keyframes modalIn {
-    from { opacity: 0; transform: translateY(10px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
+    from { opacity: 0; transform: scale(0.97); }
+    to { opacity: 1; transform: scale(1); }
 }
 
 .modal-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
+    gap: 12px;
+    padding: 16px 0 12px;
+    margin-bottom: 14px;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--bg-ice);
 }
 
 .modal-title {
@@ -2364,6 +2414,15 @@ input[type="date"].input::-webkit-date-and-time-value {
 
     .layout {
         padding: 0 14px;
+    }
+
+    .modal-backdrop {
+        padding: 10px;
+    }
+
+    .modal-panel {
+        max-height: calc(var(--vvh, 100dvh) - 20px);
+        padding: 0 16px 16px;
     }
 }
 
