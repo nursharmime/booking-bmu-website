@@ -157,6 +157,9 @@ const state = {
     qrScrollFallbackTimerId: null,
     activeModalEl: null,
     modalReturnFocusEl: null,
+    lockedScrollY: 0,
+    lastTouchY: 0,
+    modalViewportTimers: [],
     hasRoomsLoaded: false,
     bookings: [],
     hasInitialLoad: false,
@@ -740,7 +743,7 @@ function updateAvailabilityAndClash() {
     }
 }
 
-/* ===== ACCESSIBLE MODAL ENGINE (SCROLL LOCK, VIEWPORT ANCHOR & FOCUS TRAP) ===== */
+/* ===== ACCESSIBLE MODAL ENGINE (IOS SCROLL LOCK, VIEWPORT ANCHOR & FOCUS TRAP) ===== */
 
 const FOCUSABLE_SELECTOR = [
     'a[href]',
@@ -765,17 +768,119 @@ function getModalFocusableElements(modalEl) {
     });
 }
 
+function clearModalViewportTimers() {
+    for (const timerId of state.modalViewportTimers) {
+        window.clearTimeout(timerId);
+    }
+    state.modalViewportTimers = [];
+}
+
+function ensureFocusedInputVisibleInModal(targetEl) {
+    const modalEl = state.activeModalEl;
+    if (!modalEl || modalEl.hidden || !targetEl || !modalEl.contains(targetEl)) return;
+
+    const panel = modalEl.querySelector('.modal-panel');
+    if (!panel || panel.scrollHeight <= panel.clientHeight + 1) return;
+
+    const head = panel.querySelector('.modal-head');
+    const headBottom = head ? head.getBoundingClientRect().bottom : panel.getBoundingClientRect().top;
+    const panelRect = panel.getBoundingClientRect();
+    const targetRect = targetEl.getBoundingClientRect();
+    const pad = 14;
+
+    if (targetRect.bottom > panelRect.bottom - pad) {
+        panel.scrollTop += targetRect.bottom - (panelRect.bottom - pad);
+    } else if (targetRect.top < headBottom + pad) {
+        panel.scrollTop -= (headBottom + pad) - targetRect.top;
+    }
+}
+
 function syncActiveModalViewport() {
     const modalEl = state.activeModalEl;
     if (!modalEl || modalEl.hidden) return;
 
     const vv = window.visualViewport;
     if (vv) {
-        modalEl.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
-        modalEl.style.setProperty('--vvt', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+        const layoutH = window.innerHeight || document.documentElement.clientHeight;
+        const safeVvh = Math.max(180, Math.round(vv.height));
+        const vvTop = Math.max(0, Math.min(Math.round(vv.offsetTop), Math.max(0, layoutH - safeVvh)));
+        const vvBottom = Math.max(0, Math.round(layoutH - vvTop - safeVvh));
+
+        modalEl.style.setProperty('--vvh', `${safeVvh}px`);
+        modalEl.style.setProperty('--vv-top', `${vvTop}px`);
+        modalEl.style.setProperty('--vv-bottom', `${vvBottom}px`);
+
+        // Recover from phantom iOS Safari window scroll when keyboard collapses
+        const activeTag = document.activeElement?.tagName;
+        const isEditingField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+        if (!isEditingField && window.scrollY !== 0) {
+            window.scrollTo(0, 0);
+        }
     } else {
         modalEl.style.removeProperty('--vvh');
-        modalEl.style.removeProperty('--vvt');
+        modalEl.style.removeProperty('--vv-top');
+        modalEl.style.removeProperty('--vv-bottom');
+    }
+}
+
+function scheduleModalViewportSync(focusTarget = null) {
+    clearModalViewportTimers();
+    syncActiveModalViewport();
+
+    const runSync = () => {
+        syncActiveModalViewport();
+        if (focusTarget) ensureFocusedInputVisibleInModal(focusTarget);
+    };
+
+    window.requestAnimationFrame(runSync);
+    state.modalViewportTimers.push(window.setTimeout(runSync, 120));
+    state.modalViewportTimers.push(window.setTimeout(runSync, 340));
+}
+
+function handleModalFocusIn(event) {
+    if (!state.activeModalEl || !state.activeModalEl.contains(event.target)) return;
+    const tag = event.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        scheduleModalViewportSync(event.target);
+    }
+}
+
+function handleModalFocusOut() {
+    if (!state.activeModalEl) return;
+    scheduleModalViewportSync(null);
+}
+
+function handleModalTouchStart(event) {
+    if (event.touches.length === 1) {
+        state.lastTouchY = event.touches[0].clientY;
+    }
+}
+
+// Prevents iOS Safari touch-drag bleed-through on backdrop, short modals, and scroll boundaries
+function handleModalTouchMove(event) {
+    const modalEl = state.activeModalEl;
+    if (!modalEl || modalEl.hidden || event.touches.length > 1) return;
+
+    const panel = modalEl.querySelector('.modal-panel');
+    if (!panel || !panel.contains(event.target)) {
+        event.preventDefault();
+        return;
+    }
+
+    const maxScroll = panel.scrollHeight - panel.clientHeight;
+    if (maxScroll <= 1) {
+        event.preventDefault();
+        return;
+    }
+
+    const currentY = event.touches[0].clientY;
+    const deltaY = currentY - state.lastTouchY;
+    state.lastTouchY = currentY;
+
+    const pullingPastTop = panel.scrollTop <= 0 && deltaY > 0;
+    const pushingPastBottom = panel.scrollTop >= maxScroll - 1 && deltaY < 0;
+    if (pullingPastTop || pushingPastBottom) {
+        event.preventDefault();
     }
 }
 
@@ -785,7 +890,7 @@ function focusModalElement(modalEl, preferredEl = null) {
         panel.setAttribute('tabindex', '-1');
     }
 
-    // Focus the modal container on touch devices so the virtual keyboard doesn't jump open mid-transition
+    // Focus modal container on touch devices so keyboard doesn't jump open mid-transition
     const isFinePointer = window.matchMedia('(pointer: fine)').matches;
     const target = isFinePointer && preferredEl && !preferredEl.disabled ? preferredEl : panel;
 
@@ -796,10 +901,65 @@ function focusModalElement(modalEl, preferredEl = null) {
     });
 }
 
+function lockPageForModal() {
+    state.lockedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    const scrollbarComp = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+
+    document.documentElement.style.setProperty('--scrollbar-comp', `${scrollbarComp}px`);
+    document.documentElement.style.setProperty('--scroll-lock-top', `-${state.lockedScrollY}px`);
+    document.documentElement.style.setProperty('--scroll-lock-y', `${state.lockedScrollY}px`);
+    document.documentElement.classList.add('modal-open');
+    document.body.classList.add('modal-open');
+
+    getBackgroundRegions().forEach((el) => {
+        el.inert = true;
+    });
+
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncActiveModalViewport);
+        window.visualViewport.addEventListener('scroll', syncActiveModalViewport);
+    }
+    window.addEventListener('resize', syncActiveModalViewport);
+    window.addEventListener('orientationchange', scheduleModalViewportSync);
+    document.addEventListener('focusin', handleModalFocusIn);
+    document.addEventListener('focusout', handleModalFocusOut);
+    document.addEventListener('touchstart', handleModalTouchStart, { passive: true });
+    document.addEventListener('touchmove', handleModalTouchMove, { passive: false });
+}
+
+function unlockPageFromModal() {
+    clearModalViewportTimers();
+
+    if (window.visualViewport) {
+        window.visualViewport.removeEventListener('resize', syncActiveModalViewport);
+        window.visualViewport.removeEventListener('scroll', syncActiveModalViewport);
+    }
+    window.removeEventListener('resize', syncActiveModalViewport);
+    window.removeEventListener('orientationchange', scheduleModalViewportSync);
+    document.removeEventListener('focusin', handleModalFocusIn);
+    document.removeEventListener('focusout', handleModalFocusOut);
+    document.removeEventListener('touchstart', handleModalTouchStart);
+    document.removeEventListener('touchmove', handleModalTouchMove);
+
+    getBackgroundRegions().forEach((el) => {
+        el.inert = false;
+    });
+
+    const savedScrollY = state.lockedScrollY;
+    document.documentElement.classList.remove('modal-open');
+    document.body.classList.remove('modal-open');
+    document.documentElement.style.removeProperty('--scrollbar-comp');
+    document.documentElement.style.removeProperty('--scroll-lock-top');
+    document.documentElement.style.removeProperty('--scroll-lock-y');
+
+    window.scrollTo(0, savedScrollY);
+}
+
 function openModalDialog(modalEl, { initialFocusEl = null } = {}) {
     if (!modalEl) return;
 
-    if (!state.activeModalEl) {
+    const prevModal = state.activeModalEl;
+    if (!prevModal) {
         if (!state.modalReturnFocusEl) {
             const activeEl = document.activeElement;
             state.modalReturnFocusEl =
@@ -807,21 +967,17 @@ function openModalDialog(modalEl, { initialFocusEl = null } = {}) {
                     ? activeEl
                     : null;
         }
-
-        const scrollbarComp = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
-        document.documentElement.style.setProperty('--scrollbar-comp', `${scrollbarComp}px`);
-        document.documentElement.classList.add('modal-open');
-        document.body.classList.add('modal-open');
-
-        getBackgroundRegions().forEach((el) => {
-            el.inert = true;
-        });
-
-        if (window.visualViewport) {
-            window.visualViewport.addEventListener('resize', syncActiveModalViewport);
-            window.visualViewport.addEventListener('scroll', syncActiveModalViewport);
+        lockPageForModal();
+    } else if (prevModal !== modalEl) {
+        // Seamless modal-to-modal handoff without unlocking or jumping background scroll
+        const activeEl = document.activeElement;
+        if (activeEl && prevModal.contains(activeEl) && typeof activeEl.blur === 'function') {
+            activeEl.blur();
         }
-        window.addEventListener('resize', syncActiveModalViewport);
+        prevModal.hidden = true;
+        prevModal.style.removeProperty('--vvh');
+        prevModal.style.removeProperty('--vv-top');
+        prevModal.style.removeProperty('--vv-bottom');
     }
 
     state.activeModalEl = modalEl;
@@ -830,14 +986,13 @@ function openModalDialog(modalEl, { initialFocusEl = null } = {}) {
     const panel = modalEl.querySelector('.modal-panel');
     if (panel) panel.scrollTop = 0;
 
-    syncActiveModalViewport();
+    scheduleModalViewportSync(null);
     focusModalElement(modalEl, initialFocusEl);
 }
 
-function closeModalDialog(modalEl, { restoreFocus = true } = {}) {
+function closeModalDialog(modalEl, { restoreFocus = true, keepLock = false } = {}) {
     if (!modalEl || modalEl.hidden) return;
 
-    // Blur focused inputs first so mobile virtual keyboards close cleanly
     const activeEl = document.activeElement;
     if (activeEl && modalEl.contains(activeEl) && typeof activeEl.blur === 'function') {
         activeEl.blur();
@@ -845,32 +1000,23 @@ function closeModalDialog(modalEl, { restoreFocus = true } = {}) {
 
     modalEl.hidden = true;
     modalEl.style.removeProperty('--vvh');
-    modalEl.style.removeProperty('--vvt');
+    modalEl.style.removeProperty('--vv-top');
+    modalEl.style.removeProperty('--vv-bottom');
 
     if (state.activeModalEl === modalEl) {
         state.activeModalEl = null;
 
-        if (window.visualViewport) {
-            window.visualViewport.removeEventListener('resize', syncActiveModalViewport);
-            window.visualViewport.removeEventListener('scroll', syncActiveModalViewport);
-        }
-        window.removeEventListener('resize', syncActiveModalViewport);
+        if (!keepLock) {
+            unlockPageFromModal();
 
-        getBackgroundRegions().forEach((el) => {
-            el.inert = false;
-        });
-
-        document.documentElement.classList.remove('modal-open');
-        document.body.classList.remove('modal-open');
-        document.documentElement.style.removeProperty('--scrollbar-comp');
-
-        if (restoreFocus) {
-            const returnEl = state.modalReturnFocusEl;
-            state.modalReturnFocusEl = null;
-            if (returnEl && returnEl.isConnected && !returnEl.disabled && !returnEl.closest('[hidden]')) {
-                window.requestAnimationFrame(() => {
-                    returnEl.focus({ preventScroll: true });
-                });
+            if (restoreFocus) {
+                const returnEl = state.modalReturnFocusEl;
+                state.modalReturnFocusEl = null;
+                if (returnEl && returnEl.isConnected && !returnEl.disabled && !returnEl.closest('[hidden]')) {
+                    window.requestAnimationFrame(() => {
+                        returnEl.focus({ preventScroll: true });
+                    });
+                }
             }
         }
     }
@@ -1143,7 +1289,6 @@ function showRoomListView() {
         rooms: state.rooms,
         onEditRoom: (room) => showRoomEditorView(room),
         onOpenQr: (roomId) => {
-            closeRoomManagerModal({ restoreFocus: false });
             openQrModal(roomId);
         },
     });
@@ -1731,7 +1876,7 @@ function bindEvents() {
     // Admin PIN modal
     dom.togglePinVisibilityBtn.addEventListener('click', () => {
         setPinVisibility(dom.adminPinInput.type === 'password');
-        dom.adminPinInput.focus();
+        dom.adminPinInput.focus({ preventScroll: true });
     });
 
     dom.closeAdminModalBtn.addEventListener('click', closeAdminModal);
@@ -1924,7 +2069,6 @@ function handleRoomsSnapshot(rooms) {
             rooms: state.rooms,
             onEditRoom: (room) => showRoomEditorView(room),
             onOpenQr: (roomId) => {
-                closeRoomManagerModal({ restoreFocus: false });
                 openQrModal(roomId);
             },
         });

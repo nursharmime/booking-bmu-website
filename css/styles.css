@@ -1716,27 +1716,40 @@ input[type="date"].input::-webkit-date-and-time-value {
 }
 
 /* ===== MODALS ===== */
-html.modal-open,
-body.modal-open {
+html.modal-open {
     overflow: hidden;
+    height: 100%;
     overscroll-behavior: none;
 }
 
 body.modal-open {
+    position: fixed;
+    top: var(--scroll-lock-top, 0px);
+    left: 0;
+    right: 0;
+    width: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
     padding-right: var(--scrollbar-comp, 0px);
 }
 
+/* Keep sticky topbar visually anchored when body is frozen at -scrollY */
+body.modal-open .topbar {
+    transform: translateY(var(--scroll-lock-y, 0px));
+}
+
 .modal-backdrop {
+    --modal-pad: 16px;
     position: fixed;
-    left: 0;
-    right: 0;
-    top: var(--vvt, 0px);
-    height: var(--vvh, 100dvh);
-    background: rgba(6, 33, 58, 0.58);
+    inset: 0;
+    background: transparent;
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 16px;
+    padding:
+        calc(var(--modal-pad) + var(--vv-top, 0px))
+        var(--modal-pad)
+        calc(var(--modal-pad) + var(--vv-bottom, 0px));
     z-index: 50;
     overflow: hidden;
     overscroll-behavior: contain;
@@ -1744,17 +1757,29 @@ body.modal-open {
     animation: fadeIn 0.16s ease;
 }
 
+/* Full-bleed dim scrim decoupled from visualViewport keyboard inset */
+.modal-backdrop::before {
+    content: '';
+    position: fixed;
+    inset: -120px;
+    background: rgba(6, 33, 58, 0.6);
+    z-index: -1;
+    pointer-events: none;
+}
+
 /* Apply blur only on desktop pointers to prevent mobile keyboard repaint glitches */
 @media (hover: hover) and (pointer: fine) {
-    .modal-backdrop {
+    .modal-backdrop::before {
         backdrop-filter: blur(3px);
     }
 }
 
 .modal-panel {
+    position: relative;
+    z-index: 1;
     width: 100%;
     max-width: 420px;
-    max-height: calc(var(--vvh, 100dvh) - 32px);
+    max-height: calc(var(--vvh, 100dvh) - (var(--modal-pad) * 2));
     margin: auto 0;
     background: var(--bg-surface);
     border: 1px solid var(--border);
@@ -2417,11 +2442,10 @@ body.modal-open {
     }
 
     .modal-backdrop {
-        padding: 10px;
+        --modal-pad: 10px;
     }
 
     .modal-panel {
-        max-height: calc(var(--vvh, 100dvh) - 20px);
         padding: 0 16px 16px;
     }
 }
